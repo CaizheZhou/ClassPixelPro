@@ -66,17 +66,20 @@ jobs:
           $ErrorActionPreference = 'Stop'
           # Linux/麒麟适配防回归：交叉编译 self-contained 发布，验证可执行产物完整
           # PublishBuilding=true 会排除仓库 secrets 占位文件（发布时由 NUKE GenerateSecrets 生成），
-          # 普通 CI 构建没有该流程——动态补一个空值 stub（CI 运行时生成，不进仓库）
-          Set-Content -Path 'ClassPixelPro/Services/SpeechService/GptSovitsSecrets.CiStub.cs' -Value @'
-namespace ClassPixelPro.Services.SpeechService;
-
-public static partial class GptSovitsSecrets
-{
-    public const string PrivateKey = "";
-    public const string PrivateKeyPassPhrase = "";
-    public const bool IsSecretsFilled = false;
-}
-'@
+          # 普通 CI 构建没有该流程——动态补一个空值 stub（CI 运行时生成，不进仓库）。
+          # 注意：run 块内不能使用顶格终止符的 here-string（会破坏 YAML 结构），改用数组 join。
+          $stubLines = @(
+            'namespace ClassPixelPro.Services.SpeechService;'
+            ''
+            'public static partial class GptSovitsSecrets'
+            '{'
+            '    public const string PrivateKey = "";'
+            '    public const string PrivateKeyPassPhrase = "";'
+            '    public const bool IsSecretsFilled = false;'
+            '}'
+          )
+          Set-Content -Path 'ClassPixelPro/Services/SpeechService/GptSovitsSecrets.CiStub.cs' -Value ($stubLines -join "
+")
           dotnet publish ClassPixelPro.Desktop/ClassPixelPro.Desktop.csproj `
             -c Release -r linux-x64 --self-contained true `
             -p:PublishBuilding=true -p:PublishPlatform=linux `
