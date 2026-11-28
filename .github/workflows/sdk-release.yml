@@ -18,6 +18,7 @@ on:
 permissions:
   contents: read
   id-token: write        # Trusted Publishing：用 OIDC 令牌换取 nuget.org 短期推送凭据
+  packages: write        # 同步镜像一份到 GitHub Packages（仓库页右侧 Packages 栏展示）
 
 jobs:
   pack-and-push:
@@ -86,3 +87,20 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "push 失败: $($f.Name)" }
           }
           Write-Host "✅ SDK $env:SDK_VERSION 发布完成"
+
+      - name: Mirror push to GitHub Packages
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SDK_VERSION: ${{ env.SDK_VERSION }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # 镜像到 GitHub Packages：仓库页 Packages 栏展示 + 作为 nuget.org 之外的备用源
+          $source = "https://nuget.pkg.github.com/CaizheZhou/index.json"
+          $zips = Get-ChildItem ./*.nupkg | Where-Object { $_.Name -notmatch '\.symbols\.' }
+          foreach ($f in $zips) {
+            Write-Host "mirror push $($f.Name)"
+            dotnet nuget push $f.FullName --api-key $env:GH_TOKEN --source $source --skip-duplicate --no-symbols
+            if ($LASTEXITCODE -ne 0) { throw "GitHub Packages push 失败: $($f.Name)" }
+          }
+          Write-Host "✅ GitHub Packages 镜像完成"
