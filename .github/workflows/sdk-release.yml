@@ -74,7 +74,7 @@ jobs:
       - name: Push to nuget.org
         shell: pwsh
         env:
-          NUGET_TOKEN: ${{ steps.nuget_login.outputs.token }}
+          NUGET_TOKEN: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
           SDK_VERSION: ${{ env.SDK_VERSION }}
         run: |
           $ErrorActionPreference = 'Stop'
