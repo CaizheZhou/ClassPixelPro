@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Text.Json;
@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using ClassPixelPro.Core;
 using ClassPixelPro.Core.Abstractions.Services.Management;
 using ClassPixelPro.Shared;
+using ClassPixelPro.Shared.Models.Profile;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -134,6 +135,14 @@ public class ExamModeService : Microsoft.Extensions.Hosting.BackgroundService
             }
         }
 
+        // 每轮都应用（幂等）：跨天考试需要在次日刷新临时课表 SetupTime，
+        // 否则会被「过期临时课表清理」在次日恢复原课表。
+        Dispatcher.UIThread.Post(() =>
+        {
+            try { ApplyExamTempSchedule(isActive); }
+            catch (Exception ex) { _logger.LogError(ex, "应用考试临时课表失败"); }
+        });
+
         if (isActive == IsActive && name == ExamName && hide == HideSchedule && mute == MuteReminders)
         {
             return;
@@ -146,6 +155,64 @@ public class ExamModeService : Microsoft.Extensions.Hosting.BackgroundService
         _logger.LogInformation("考试模式状态变更：{State}（{Name}，隐藏课表={Hide}，静音提醒={Mute}）",
             isActive ? "进入考试窗口" : "考试结束", name, hide, mute);
         Dispatcher.UIThread.Post(() => StateChanged?.Invoke());
+    }
+
+    // ===== 考试日临时课表 =====
+    private const string ExamEmptyPlanName = "考试模式·无课程";
+    private Guid? _preExamTempClassPlanId;
+    private bool _examTempApplied;
+
+    /// <summary>
+    /// 进入考试窗口：把当天课表切到「考试模式·无课程」空课表（当天无课可上），
+    /// 退出时恢复考试前的状态。未启用临时课表时恢复为无临时课表（回正常课表）。
+    /// 幂等：active 期间每天重设 SetupTime，避免跨天被「过期临时课表清理」恢复原课表。
+    /// </summary>
+    private void ApplyExamTempSchedule(bool active)
+    {
+        var profileService = IAppHost.TryGetService<ProfileService>();
+        if (profileService?.Profile == null) return;
+        var profile = profileService.Profile;
+
+        if (active)
+        {
+            var emptyId = EnsureExamEmptyPlan(profile);
+            // 幂等：已应用且仍指向考试空课表时，仅刷新 SetupTime（跨天考试每天续期）
+            if (_examTempApplied && profile.TempClassPlanId == emptyId)
+            {
+                if (profile.TempClassPlanSetupTime.Date != DateTime.Now.Date)
+                    profile.TempClassPlanSetupTime = DateTime.Now;
+                return;
+            }
+            if (!_examTempApplied)
+            {
+                // 首次进入：记录考试前的临时课表状态，退出时还原
+                _preExamTempClassPlanId = profile.TempClassPlanId;
+                _examTempApplied = true;
+            }
+            profile.TempClassPlanId = emptyId;
+            profile.TempClassPlanSetupTime = DateTime.Now;
+            _logger.LogInformation("考试模式：当天课表已切换为「{Name}」（无课程）", ExamEmptyPlanName);
+        }
+        else if (_examTempApplied)
+        {
+            // 退出：还原考试前的临时课表（null = 清除临时课表，回正常课表）
+            profile.TempClassPlanId = _preExamTempClassPlanId;
+            _preExamTempClassPlanId = null;
+            _examTempApplied = false;
+            _logger.LogInformation("考试结束：已恢复原课表");
+        }
+    }
+
+    /// <summary>查找或创建「考试模式·无课程」空课表（无任何课程条目，仅用于考试日占位）。</summary>
+    private static Guid EnsureExamEmptyPlan(Profile profile)
+    {
+        foreach (var kv in profile.ClassPlans)
+        {
+            if (kv.Value.Name == ExamEmptyPlanName) return kv.Key;
+        }
+        var id = Guid.NewGuid();
+        profile.ClassPlans[id] = new ClassPlan { Name = ExamEmptyPlanName };
+        return id;
     }
 
     private static bool IsPlanActiveNow(JsonElement plan, DateTime now)
