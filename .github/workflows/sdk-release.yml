@@ -54,7 +54,10 @@ jobs:
           )
           foreach ($p in $projects) {
             Write-Host "===== pack $p (v$v) ====="
-            dotnet pack $p -c Release -p:Version=$v -p:IncludeSymbols=false --nologo
+            # .NET SDK 10+ 的 dotnet pack 不再隐式构建，必须显式 build 后 --no-build 打包
+            dotnet build $p -c Release -p:Version=$v --nologo
+            if ($LASTEXITCODE -ne 0) { throw "build 失败: $p" }
+            dotnet pack $p -c Release -p:Version=$v -p:IncludeSymbols=false --no-build --nologo
             if ($LASTEXITCODE -ne 0) { throw "pack 失败: $p" }
           }
           Get-ChildItem -Recurse -Filter *.nupkg | Where-Object { $_.FullName -notmatch 'nuget.org' } | ForEach-Object {
