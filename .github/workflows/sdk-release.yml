@@ -5,7 +5,8 @@ name: SDK Release
 #   → ClassPixelPro.Core → ClassPixelPro.PluginSdk（依赖链从底到顶）
 # 触发：Actions 页手动运行，填 SDK 版本号（独立 SemVer，与主程序版本解耦；
 # SDK 接口有破坏性变更时升次版本号）。
-# 前置：仓库 Secrets 需配置 NUGET_API_KEY（nuget.org → Account → API Keys）。
+# 推送采用 nuget.org Trusted Publishing（OIDC）：无需配置任何 API Key secret，
+# nuget.org 端的策略绑定「CaizheZhou/ClassPixelPro + sdk-release.yml」才允许推送。
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write        # Trusted Publishing：用 OIDC 令牌换取 nuget.org 短期推送凭据
 
 jobs:
   pack-and-push:
@@ -59,20 +61,24 @@ jobs:
             Move-Item $_.FullName ./ -Force
           }
 
+      - name: Log in to nuget.org (Trusted Publishing)
+        uses: nuget/login@v1
+        id: nuget_login
+        with:
+          user: ZCZFine   # nuget.org 用户名（策略已绑定本仓库 + 本 workflow）
+
       - name: Push to nuget.org
         shell: pwsh
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_TOKEN: ${{ steps.nuget_login.outputs.token }}
           SDK_VERSION: ${{ env.SDK_VERSION }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ([string]::IsNullOrWhiteSpace($env:NUGET_API_KEY)) {
-            throw 'Secret NUGET_API_KEY 未配置：nuget.org → Account → API Keys 创建后，在仓库 Settings → Secrets 配置'
-          }
           $zips = Get-ChildItem ./*.nupkg | Where-Object { $_.Name -notmatch '\.symbols\.' }
+          if (-not $zips) { throw "未找到待推送的 nupkg" }
           foreach ($f in $zips) {
             Write-Host "push $($f.Name)"
-            dotnet nuget push $f.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate --no-symbols
+            dotnet nuget push $f.FullName --api-key $env:NUGET_TOKEN --source https://api.nuget.org/v3/index.json --skip-duplicate --no-symbols
             if ($LASTEXITCODE -ne 0) { throw "push 失败: $($f.Name)" }
           }
           Write-Host "✅ SDK $env:SDK_VERSION 发布完成"
