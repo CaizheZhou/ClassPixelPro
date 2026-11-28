@@ -78,8 +78,7 @@ jobs:
             '    public const bool IsSecretsFilled = false;'
             '}'
           )
-          Set-Content -Path 'ClassPixelPro/Services/SpeechService/GptSovitsSecrets.CiStub.cs' -Value ($stubLines -join "
-")
+          Set-Content -Path 'ClassPixelPro/Services/SpeechService/GptSovitsSecrets.CiStub.cs' -Value ($stubLines -join [Environment]::NewLine)
           dotnet publish ClassPixelPro.Desktop/ClassPixelPro.Desktop.csproj `
             -c Release -r linux-x64 --self-contained true `
             -p:PublishBuilding=true -p:PublishPlatform=linux `
