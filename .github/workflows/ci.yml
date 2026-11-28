@@ -60,6 +60,20 @@ jobs:
             --source https://api.nuget.org/v3/index.json --force --nologo
           if ($LASTEXITCODE -ne 0) { throw '插件 SDK 还原失败（nuget.org 包异常？）' }
 
+      - name: Verify Linux publish (x64 self-contained)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Linux/麒麟适配防回归：交叉编译 self-contained 发布，验证可执行产物完整
+          dotnet publish ClassPixelPro.Desktop/ClassPixelPro.Desktop.csproj `
+            -c Release -r linux-x64 --self-contained true `
+            -p:PublishBuilding=true -p:PublishPlatform=linux `
+            -p:ClassPixelPro_PlatformTarget=x64 --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Linux 交叉编译发布失败' }
+          $exe = 'ClassPixelPro.Desktop/bin/Release/net8.0/linux-x64/ClassPixelPro.Desktop'
+          if (-not (Test-Path $exe)) { throw "Linux 可执行缺失: $exe" }
+          Write-Host "Linux 发布产物验证通过: $exe"
+
       - name: Upload binlogs on failure
         if: failure()
         uses: actions/upload-artifact@v4
