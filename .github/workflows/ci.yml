@@ -1,0 +1,55 @@
+name: CI
+
+# 每次 push / PR 的持续构建验证：编译全解决方案（含主程序、SDK 全链、ExamplePlugin），
+# 确保每个 commit 都经过构建校验（commit 列表的小绿勾来自本 workflow）。
+# 完整的「构建 + 发布 Release」走 build-and-release.yml（push tag 2.* 触发）。
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # 完整历史：构建期 git 信息逻辑需要
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Build solution (Release)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # 非平台默认降 net8.0（见各 csproj 的 OS 条件 TargetFrameworks），linux 可全量构建
+          dotnet build ClassPixelPro.sln -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw '解决方案构建失败' }
+
+      - name: Verify plugin SDK restores from nuget.org
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # ExamplePlugin 引用 nuget.org 上的 ClassPixelPro.PluginSdk（ExcludeAssets=runtime），
+          # 官方源单独还原验证一遍，防止镜像缓存掩盖发布问题
+          dotnet restore ClassPixelPro.ExamplePlugin/ClassPixelPro.ExamplePlugin.csproj `
+            --source https://api.nuget.org/v3/index.json --force --nologo
+          if ($LASTEXITCODE -ne 0) { throw '插件 SDK 还原失败（nuget.org 包异常？）' }
+
+      - name: Upload binlogs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msbuild-binlogs
+          path: '**/*.binlog'
+          if-no-files-found: ignore
