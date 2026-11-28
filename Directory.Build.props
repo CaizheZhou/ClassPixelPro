@@ -4,8 +4,9 @@
   <!-- 导入 build/ 目录下的原有配置 -->
   <Import Project="build\Directory.Build.props" Condition="Exists('build\Directory.Build.props')" />
 
-  <!-- 确保临时目录存在，避免 CSC 编译器 "Failed to open argument file" 错误 -->
-  <Target Name="EnsureTempDirs" BeforeTargets="BeforeBuild">
+  <!-- 确保临时目录存在，避免 CSC 编译器 "Failed to open argument file" 错误
+       （仅 Windows：$(TMP) 在 Linux runner 上为空会展开成根路径 /MSBuildTemp 导致无权限） -->
+  <Target Name="EnsureTempDirs" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT'">
     <MakeDir Directories="$(TMP)\MSBuildTemp;$(TMP)\NuGetScratch\lock" />
   </Target>
 
