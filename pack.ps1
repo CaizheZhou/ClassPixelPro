@@ -90,8 +90,7 @@ if (-not $SkipBuild) {
     & $pwshExe -File "$RepoRoot\build.ps1" PublishLauncher --OsName $OsName --Arch $Arch --Package folder --BuildType $BuildType --BuildName appBase --AppVersion $Version 2>&1 | Tee-Object -Variable launcherOut
     if ($LASTEXITCODE -ne 0) {
         C-Warn "AOT 编译失败（可能缺 MSVC），回退为 self-contained 单文件..."
-        switch ($OsName) { "windows" { $rid = "win" }; "linux" { $rid = "linux" }; "macos" { $rid = "osx" } }
-        $rid = "$rid-$Arch"
+        switch ($OsName) { "windows" { $rid = "win-$Arch" }; "linux" { $rid = "linux-$Arch" }; "macos" { $rid = "osx-$Arch" } }
         $launcherProj = Join-Path $RepoRoot "ClassPixelPro.Launcher\ClassPixelPro.Launcher.csproj"
         if (Test-Path $LauncherPublishPath) { Remove-Item $LauncherPublishPath -Recurse -Force }
         dotnet publish $launcherProj -c Release -r $rid --self-contained true -p:PublishSingleFile=true -p:PublishAot=false -p:PublishBuilding=true -p:PublishPlatform=$OsName -p:ClassPixelPro_PlatformTarget=$Arch -o $LauncherPublishPath
@@ -131,13 +130,14 @@ Copy-Item -Path (Join-Path $AppPublishPath "*") -Destination $AppFolderPath -Rec
 
 # miniaudio.dll 依赖 VC++ 运行时（VCRUNTIME140.dll）。未安装 VC++ Redistributable 的机器上
 # 会因 0x8007007E（找不到指定的模块）而加载失败，进而导致启动崩溃。随包携带该 DLL。
+# （仅 Windows：Linux 包无 miniaudio.dll，也不该携带 Windows 运行时 DLL）
 $vcRuntime = Join-Path $env:SystemRoot "System32\vcruntime140.dll"
-if (Test-Path $vcRuntime) {
+if ($OsName -eq "windows" -and (Test-Path $vcRuntime)) {
     Copy-Item $vcRuntime $AppFolderPath -Force
     Get-ChildItem $AppFolderPath -Recurse -Filter "miniaudio.dll" |
         ForEach-Object { Copy-Item $vcRuntime $_.DirectoryName -Force }
     C-Ok "已随包携带 vcruntime140.dll（miniaudio 运行时依赖）"
-} else {
+} elseif ($OsName -eq "windows") {
     C-Warn "未找到 vcruntime140.dll，目标机需自行安装 VC++ 运行时"
 }
 
@@ -161,12 +161,33 @@ $ZipPath = Join-Path (Split-Path $RepoRoot -Parent) $ZipName
 
 $packTmp = Join-Path $TempDir "pack_tmp"
 if (Test-Path $packTmp) { Remove-Item $packTmp -Recurse -Force }
+
+# Linux 发布包：附加启动脚本/说明/桌面入口（Windows 包不需要）
+if ($OsName -eq "linux") {
+    $LinuxPackagingDir = Join-Path $RepoRoot "packaging/linux"
+    if (Test-Path $LinuxPackagingDir) {
+        Copy-Item "$LinuxPackagingDir/*" $DistPath -Force
+        C-Ok "已附加 Linux 启动脚本与说明（start-classpixelpro.sh / README-Linux.md / .desktop）"
+    }
+}
+
+Get-ChildItem $DistPath -Filter "*.pdb" -Recurse | Remove-Item -Force
+if (Test-Path $packTmp) { Remove-Item $packTmp -Recurse -Force }
 New-Item -ItemType Directory -Path $packTmp -Force | Out-Null
 Get-ChildItem $DistPath -Exclude "data" | Copy-Item -Destination $packTmp -Recurse -Force
 
 C-Info "压缩中... -> $ZipName"
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
-Compress-Archive -Path (Join-Path $packTmp "*") -DestinationPath $ZipPath -Force
+# Linux 包用 bsdtar（系统自带 tar）打包：Compress-Archive 写入的 zip 使用反斜杠分隔符，
+# Linux unzip 会把整个目录结构拍平成反斜杠文件名；tar 生成的 zip 使用 / 且保留权限位。
+if ($OsName -eq "linux") {
+    # 用 System32 内置 bsdtar（GNU tar 会把 G: 当远程主机；且 bsdtar 的 zip 使用 / 分隔符并保留权限位）
+    $bsdtar = Join-Path $env:SystemRoot "System32\tar.exe"
+    & $bsdtar -a -c -f $ZipPath -C $packTmp .
+    if ($LASTEXITCODE -ne 0) { C-Err "tar 打包失败"; Exit-Script 1 }
+} else {
+    Compress-Archive -Path (Join-Path $packTmp "*") -DestinationPath $ZipPath -Force
+}
 Remove-Item $packTmp -Recurse -Force
 
 $zipSize = [math]::Round((Get-Item $ZipPath).Length / 1MB, 1)
