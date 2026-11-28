@@ -65,6 +65,18 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           # Linux/麒麟适配防回归：交叉编译 self-contained 发布，验证可执行产物完整
+          # PublishBuilding=true 会排除仓库 secrets 占位文件（发布时由 NUKE GenerateSecrets 生成），
+          # 普通 CI 构建没有该流程——动态补一个空值 stub（CI 运行时生成，不进仓库）
+          Set-Content -Path 'ClassPixelPro/Services/SpeechService/GptSovitsSecrets.CiStub.cs' -Value @'
+namespace ClassPixelPro.Services.SpeechService;
+
+public static partial class GptSovitsSecrets
+{
+    public const string PrivateKey = "";
+    public const string PrivateKeyPassPhrase = "";
+    public const bool IsSecretsFilled = false;
+}
+'@
           dotnet publish ClassPixelPro.Desktop/ClassPixelPro.Desktop.csproj `
             -c Release -r linux-x64 --self-contained true `
             -p:PublishBuilding=true -p:PublishPlatform=linux `
@@ -72,6 +84,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Linux 交叉编译发布失败' }
           $exe = 'ClassPixelPro.Desktop/bin/Release/net8.0/linux-x64/ClassPixelPro.Desktop'
           if (-not (Test-Path $exe)) { throw "Linux 可执行缺失: $exe" }
+          Remove-Item 'ClassPixelPro/Services/SpeechService/GptSovitsSecrets.CiStub.cs' -Force
           Write-Host "Linux 发布产物验证通过: $exe"
 
       - name: Upload binlogs on failure
