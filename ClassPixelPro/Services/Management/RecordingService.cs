@@ -39,6 +39,11 @@ public sealed class RecordingService : IDisposable
     private const int JpegQuality = 70;
     private const int MaxVideoSeconds = 3 * 60 * 60;
     private const long MaxUploadBytes = 2L * 1024 * 1024 * 1024;
+    // 单段录像体积上限（约 1.5GB）：超过即收尾本段并独立上传，无缝开新段续录。
+    // 起因：3 小时课时的 H.264 录像可达 2GB+，曾触发服务端上传签名「上限 2GB」400，
+    // 且上传失败会清掉本地文件导致整节课丢失；分段让单文件恒低于上传上限且上传时长可控。
+    private const long SegmentMaxBytes = 1536L * 1024 * 1024;
+    private const int FailedRetentionDays = 7;
 
     private readonly ILogger<RecordingService> _logger;
     private readonly CameraCaptureService _cameraCapture;
@@ -71,6 +76,8 @@ public sealed class RecordingService : IDisposable
             {
                 _cameraCapture.SelectCamera(savedCamera.ToString());
             }
+
+            CleanupFailedRecordings();
 
             _cts?.Dispose();
             _cts = new CancellationTokenSource();
@@ -250,6 +257,9 @@ public sealed class RecordingService : IDisposable
             state.Writer = null;
             state.FrameSize = default;
             state.IsRecording = true;
+            state.PlanId = plan.Id;
+            state.PlanName = safeName;
+            state.SegmentIndex = 1;
             _logger.LogInformation("开始录制（{Plan}）→ {Path}", plan.Name, path);
         }
         catch (Exception ex)
@@ -270,6 +280,15 @@ public sealed class RecordingService : IDisposable
             {
                 _ = StopVideoAsync(plan.Id, state, "单次录制超过时长上限");
                 return;
+            }
+
+            // 单段体积到达上限：收尾本段（独立上传），无缝开新段继续录。
+            // 分段时保持摄像头占用与 IsRecording 状态，录制循环不中断。
+            if (state.Writer != null && !string.IsNullOrEmpty(state.TempPath)
+                && File.Exists(state.TempPath)
+                && new FileInfo(state.TempPath).Length >= SegmentMaxBytes)
+            {
+                RotateVideoSegment(state, now);
             }
 
             var jpeg = _cameraCapture.CaptureFrameAsJpeg(JpegQuality);
@@ -357,6 +376,46 @@ public sealed class RecordingService : IDisposable
         var endedAt = DateTime.Now;
         _logger.LogInformation("录制结束（{Reason}），开始上传 {Path}", reason, path);
         await UploadAsync(planId, "video", path, startedAt, endedAt, endedAt - startedAt);
+    }
+
+    /// <summary>
+    /// 单段体积到达上限时平滑换段：收尾旧段（VideoWriter.Dispose 才会写 MP4 moov 元数据）
+    /// 并异步独立上传，同时立即开新文件继续录制——摄像头不释放、IsRecording 不变，
+    /// 下一帧进来时 writer 为 null 会自动按当前 FrameSize 重建编码器。
+    /// </summary>
+    private void RotateVideoSegment(PlanState state, DateTime now)
+    {
+        var oldPath = state.TempPath;
+        var startedAt = state.StartedAt ?? now;
+        try
+        {
+            state.Writer?.Release();
+            state.Writer?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "分段收尾：关闭视频编码器失败");
+        }
+        state.Writer = null;
+        state.SegmentIndex++;
+        var dir = Path.GetDirectoryName(oldPath);
+        var newPath = Path.Combine(dir ?? ".", $"{state.PlanName}_{now:yyyyMMdd_HHmmss}_part{state.SegmentIndex:00}.mp4");
+        state.TempPath = newPath;
+        state.StartedAt = now;
+        // 旧段异步独立上传（fire-and-forget），录制循环不被网络 IO 阻塞；
+        // 上传失败按既有链路重试并保留本地副本（失败保留策略）。
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await UploadAsync(state.PlanId, "video", oldPath!, startedAt, now, now - startedAt);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "分段上传异常：{Path}", oldPath);
+            }
+        });
+        _logger.LogInformation("录像分段（第 {N} 段收尾）→ 继续录制 {NewPath}", state.SegmentIndex - 1, newPath);
     }
 
     private async Task CapturePhotoAsync(RecordingPlan plan, DateTime now)
@@ -449,6 +508,27 @@ public sealed class RecordingService : IDisposable
         {
             await ReportResultAsync(baseUrl, orgId, cuid, planId, kind, path, size, duration, startedAt, endedAt,
                 "failed", message).ConfigureAwait(false);
+        }
+        // 视频上传失败时保留本地副本到 failed/ 子目录（7 天后自动清理）——
+        // 整节课的录像删掉就永远没了；照片体积小可重拍，保持删除。
+        if (kind == "video")
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    var dir = Path.Combine(GetRecordingDir(), "failed");
+                    Directory.CreateDirectory(dir);
+                    var dest = Path.Combine(dir, Path.GetFileName(path));
+                    File.Move(path, dest, overwrite: true);
+                    _logger.LogWarning("上传失败的录像已保留到 {Dest}（{Days} 天后自动清理）", dest, FailedRetentionDays);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "保留失败录像副本失败：{Path}", path);
+            }
         }
         TryDelete(path);
     }
@@ -572,6 +652,34 @@ public sealed class RecordingService : IDisposable
     private static string GetRecordingDir()
         => Path.Combine(CommonDirectories.AppDataFolderPath, "Recordings");
 
+    /// <summary>清理 failed/ 子目录里超过保留期的失败录像副本（服务启动时执行）。</summary>
+    private static void CleanupFailedRecordings()
+    {
+        try
+        {
+            var dir = Path.Combine(GetRecordingDir(), "failed");
+            if (!Directory.Exists(dir)) return;
+            foreach (var f in Directory.EnumerateFiles(dir))
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-FailedRetentionDays))
+                    {
+                        File.Delete(f);
+                    }
+                }
+                catch
+                {
+                    // 单个文件删除失败不影响其余清理
+                }
+            }
+        }
+        catch
+        {
+            // 清理失败不影响录制主流程
+        }
+    }
+
     private static OpenCvSharp.Size FitSize(int width, int height)
     {
         if (width <= VideoMaxWidth) return new OpenCvSharp.Size(MakeEven(width), MakeEven(height));
@@ -609,6 +717,9 @@ public sealed class RecordingService : IDisposable
         public DateTime LastPhotoAt = DateTime.MinValue;
         public OpenCvSharp.Size FrameSize;
         public readonly HashSet<string> FiredMinutes = [];
+        public string PlanId = "";
+        public string PlanName = "";
+        public int SegmentIndex;       // 当前分段号（首段=1），超过单段体积时递增换新文件续录
     }
 
     private sealed class RecordingPlan
@@ -640,7 +751,10 @@ public sealed class RecordingService : IDisposable
             // 没有时间窗（定时拍照只填时间点）表示当天全天有效。
             if (Start is null || End is null) return true;
             var t = now.TimeOfDay;
-            return t >= Start.Value && t < End.Value;
+            // 跨午夜窗口（如 23:30–06:30）：Start > End 时按「过 Start 或未到 End」判定
+            return Start.Value > End.Value
+                ? t >= Start.Value || t < End.Value
+                : t >= Start.Value && t < End.Value;
         }
 
         public static RecordingPlan FromJson(JsonElement e)
