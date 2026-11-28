@@ -146,16 +146,15 @@ Only when explicitly requested:
 ./build.ps1 PublishApp --OsName windows --Arch x64 --Package folder --BuildType full --BuildName appBase --AppVersion 0.0.0.0
 ```
 
-## Dual-Repo Publishing
-The desktop app uses a two-repository publishing model:
-- Private repo `CaizheZhou/ClassPixelPro` holds the source (local working copy is `ClassPixelPro/`).
-- Public repo `CaizheZhou/ClassPixelPro-Releases` holds the automated build/release pipeline (local mirror `ClassPixelPro-Releases/`).
-Trigger flow:
-- Tag the private repo with a `2.*` version (see `VERSION_CONVENTION.md`) and push -> `ClassPixelPro/.github/workflows/trigger-build.yml` fires `gh workflow run build-and-release.yml` on the public repo via `PUBLIC_REPO_PAT`.
-- `ClassPixelPro-Releases/.github/workflows/build-and-release.yml` checks out the private repo at that tag (`PRIVATE_REPO_TOKEN`, `submodules: recursive`), builds with `pack.ps1` (NOT NUKE `build.ps1`), generates release notes from the public repo root `CHANGELOG.md`, creates the GitHub Release, then POSTs the distribution to the website backend (`/api/admin/distributions/create-with-url`) so the in-app updater sees it.
+## Release Publishing (single repo, since 2026-11-28)
+The desktop app uses a single-repository publishing model (the old two-repo split was merged):
+- `CaizheZhou/ClassPixelPro` holds the source, root `CHANGELOG.md`, and the build/release pipeline (local working copy is `ClassPixelPro/`).
+- The old public build repo `CaizheZhou/ClassPixelPro-Releases` is archived; its 88 releases and assets were migrated into this repo, and the website backend distribution URLs were switched to this repo.
+Release flow:
+- Tag this repo with a `2.*` version (see `VERSION_CONVENTION.md`) and push -> `.github/workflows/build-and-release.yml` fires automatically (also `workflow_dispatch` with `tag_name` for manual re-release): checks out the tag (`submodules: recursive`), builds with `pack.ps1` (NOT NUKE `build.ps1`), generates release notes from the repo root `CHANGELOG.md`, creates the GitHub Release, then POSTs the distribution to the website backend (`/api/admin/distributions/create-with-url`) so the in-app updater sees it.
 Implications:
-- Build/release CI lives in the PUBLIC repo, not the private source repo. Local source changes are built by the public repo pipeline.
 - CI build entry is `pack.ps1`, not NUKE `build.ps1`.
-- `CHANGELOG.md` for releases is maintained in the public `ClassPixelPro-Releases` repo, not the private repo.
-- Releases are driven by git tags (`2.*`); do not edit CI workflows in the private repo expecting them to build.
-- There is also an AppVeyor pipeline (`appveyor.yml`) that builds via `tools/build-appveyor.ps1` (-> `tools/release-gen/publish.ps1`) and deploys to GitHub Releases on tag; it is independent of the public-repo GitHub Actions flow.
+- `CHANGELOG.md` for releases is maintained at this repo's root (the old public-repo changelog was merged in; 98 version sections total).
+- Releases are driven by git tags (`2.*`).
+- The former cross-repo trigger (`trigger-build.yml`, `PUBLIC_REPO_PAT`) is removed; website publishing uses this repo's Actions secrets `WEBSITE_API_URL` / `WEBSITE_ADMIN_USER` / `WEBSITE_ADMIN_PASS`.
+- There is also an AppVeyor pipeline (`appveyor.yml`) that builds via `tools/build-appveyor.ps1` (-> `tools/release-gen/publish.ps1`) and deploys to GitHub Releases on tag; it is independent of the GitHub Actions flow.
