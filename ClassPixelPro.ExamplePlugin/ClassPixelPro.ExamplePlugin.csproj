@@ -10,11 +10,14 @@
   </PropertyGroup>
 
     <PropertyGroup>
-        <ClassPixelProPluginSdkVersion>2.0.0.*</ClassPixelProPluginSdkVersion>
+        <!-- SDK 包版本固定（floating 版本会在上游/自家发新包时意外吸到不兼容接口）；SDK 升版时手动更新 -->
+        <ClassPixelProPluginSdkVersion>2.0.0</ClassPixelProPluginSdkVersion>
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="ClassIsland.PluginSdk" Version="$(ClassPixelProPluginSdkVersion)">
+        <!-- 插件 SDK 来自 nuget.org 的 ClassPixelPro.PluginSdk（sdk-release.yml workflow 发布）；
+             ExcludeAssets=runtime：运行时程序集由宿主（ClassPixelPro 客户端）提供，插件包内不重复携带 -->
+        <PackageReference Include="ClassPixelPro.PluginSdk" Version="$(ClassPixelProPluginSdkVersion)">
             <ExcludeAssets>runtime; native</ExcludeAssets>
         </PackageReference>
     </ItemGroup>

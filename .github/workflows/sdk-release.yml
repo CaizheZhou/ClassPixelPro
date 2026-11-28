@@ -1,0 +1,78 @@
+name: SDK Release
+
+# 发布 ClassPixelPro 插件 SDK 全家桶到 nuget.org：
+#   ClassPixelPro.Shared → ClassPixelPro.Shared.IPC / ClassPixelPro.Platforms.Abstractions
+#   → ClassPixelPro.Core → ClassPixelPro.PluginSdk（依赖链从底到顶）
+# 触发：Actions 页手动运行，填 SDK 版本号（独立 SemVer，与主程序版本解耦；
+# SDK 接口有破坏性变更时升次版本号）。
+# 前置：仓库 Secrets 需配置 NUGET_API_KEY（nuget.org → Account → API Keys）。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'SDK 包版本号（如 2.0.0）'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  pack-and-push:
+    runs-on: ubuntu-latest
+    env:
+      SDK_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Pack SDK packages
+        shell: pwsh
+        env:
+          SDK_VERSION: ${{ env.SDK_VERSION }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = $env:SDK_VERSION
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "版本号必须是 X.Y.Z 格式：$v" }
+          # 依赖链从底到顶逐个打包（GeneratePackageOnBuild 已配置，包 ID 即项目名）
+          $projects = @(
+            'ClassPixelPro.Shared/ClassPixelPro.Shared.csproj',
+            'ClassPixelPro.Shared.IPC/ClassPixelPro.Shared.IPC.csproj',
+            'ClassPixelPro.Platforms.Abstractions/ClassPixelPro.Platforms.Abstractions.csproj',
+            'ClassPixelPro.Core/ClassPixelPro.Core.csproj',
+            'ClassPixelPro.PluginSdk/ClassPixelPro.PluginSdk.csproj'
+          )
+          foreach ($p in $projects) {
+            Write-Host "===== pack $p (v$v) ====="
+            dotnet pack $p -c Release -p:Version=$v -p:IncludeSymbols=false -p:SymbolPackageFormat=none --nologo
+            if ($LASTEXITCODE -ne 0) { throw "pack 失败: $p" }
+          }
+          Get-ChildItem -Recurse -Filter *.nupkg | Where-Object { $_.FullName -notmatch 'nuget.org' } | ForEach-Object {
+            Write-Host "产物: $($_.Name) ($([math]::Round($_.Length/1KB)) KB)"
+            Move-Item $_.FullName ./ -Force
+          }
+
+      - name: Push to nuget.org
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          SDK_VERSION: ${{ env.SDK_VERSION }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:NUGET_API_KEY)) {
+            throw 'Secret NUGET_API_KEY 未配置：nuget.org → Account → API Keys 创建后，在仓库 Settings → Secrets 配置'
+          }
+          $zips = Get-ChildItem ./*.nupkg | Where-Object { $_.Name -notmatch '\.symbols\.' }
+          foreach ($f in $zips) {
+            Write-Host "push $($f.Name)"
+            dotnet nuget push $f.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate --no-symbols
+            if ($LASTEXITCODE -ne 0) { throw "push 失败: $($f.Name)" }
+          }
+          Write-Host "✅ SDK $env:SDK_VERSION 发布完成"
