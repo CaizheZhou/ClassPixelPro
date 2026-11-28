@@ -32,9 +32,23 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # 非平台默认降 net8.0（见各 csproj 的 OS 条件 TargetFrameworks），linux 可全量构建
-          dotnet build ClassPixelPro.sln -c Release --nologo
-          if ($LASTEXITCODE -ne 0) { throw '解决方案构建失败' }
+          # 不直接构建 sln：MacOs 平台项目（net8.0-macos15）需要 macOS workload，
+          # 其余全部覆盖（Windows TFM 项目用 EnableWindowsTargeting 仅编译不运行）
+          $projects = @(
+            'ClassPixelPro/ClassPixelPro.csproj',
+            'ClassPixelPro.Desktop/ClassPixelPro.Desktop.csproj',
+            'ClassPixelPro.Launcher/ClassPixelPro.Launcher.csproj',
+            'ClassPixelPro.ExamplePlugin/ClassPixelPro.ExamplePlugin.csproj',
+            'platforms/ClassPixelPro.Platforms.Windows/ClassPixelPro.Platforms.Windows.csproj',
+            'platforms/ClassPixelPro.Platforms.Linux/ClassPixelPro.Platforms.Linux.csproj',
+            'ClassPixelPro.DocsGenerator/ClassPixelPro.DocsGenerator.csproj',
+            'Demos/ClassPixelPro.IpcDemo/ClassPixelPro.IpcDemo.csproj'
+          )
+          foreach ($p in $projects) {
+            Write-Host "===== build $p ====="
+            dotnet build $p -c Release -p:EnableWindowsTargeting=true --nologo
+            if ($LASTEXITCODE -ne 0) { throw "构建失败: $p" }
+          }
 
       - name: Verify plugin SDK restores from nuget.org
         shell: pwsh
