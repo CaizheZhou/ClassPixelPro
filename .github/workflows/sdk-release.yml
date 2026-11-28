@@ -28,6 +28,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0            # 完整历史+标签：构建期 git describe 类逻辑需要
           submodules: recursive
 
       - name: Setup .NET
@@ -53,7 +54,7 @@ jobs:
           )
           foreach ($p in $projects) {
             Write-Host "===== pack $p (v$v) ====="
-            dotnet pack $p -c Release -p:Version=$v -p:IncludeSymbols=false -p:SymbolPackageFormat=none --nologo
+            dotnet pack $p -c Release -p:Version=$v -p:IncludeSymbols=false --nologo
             if ($LASTEXITCODE -ne 0) { throw "pack 失败: $p" }
           }
           Get-ChildItem -Recurse -Filter *.nupkg | Where-Object { $_.FullName -notmatch 'nuget.org' } | ForEach-Object {
