@@ -182,6 +182,25 @@ jobs:
         with:
           dotnet-version: 9.0.x
 
+      - name: Generate GptSovits secrets stub
+        shell: pwsh
+        run: |
+          # build-linux 不走 NUKE 流程（pack.ps1 的 GenerateSecrets 只在 Windows job 跑），
+          # 而 PublishBuilding=true 会排除仓库 stub——裸 dotnet publish 需要动态补一个空值 stub，
+          # 内容与 ci.yml 的 Verify Linux publish 步骤一致（真实值仅存在于维护者本地，不入库）。
+          # 注意：run 块内不能使用顶格终止符的 here-string（会破坏 YAML 结构），改用数组 join。
+          $stubLines = @(
+            'namespace ClassPixelPro.Services.SpeechService;'
+            ''
+            'public static partial class GptSovitsSecrets'
+            '{'
+            '    public const string PrivateKey = "";'
+            '    public const string PrivateKeyPassPhrase = "";'
+            '    public const bool IsSecretsFilled = false;'
+            '}'
+          )
+          Set-Content -Path 'ClassPixelPro/Services/SpeechService/GptSovitsSecrets.CiStub.cs' -Value ($stubLines -join [Environment]::NewLine)
+
       - name: Build linux-x64 (self-contained)
         run: |
           dotnet publish ClassPixelPro.Desktop/ClassPixelPro.Desktop.csproj \
