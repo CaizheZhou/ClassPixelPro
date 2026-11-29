@@ -148,10 +148,8 @@ public sealed class RemoteMonitorService : IDisposable
         StartHttpServer();
         _logger.LogInformation("HTTP 服务器已启动，端口 {Port}，token={Token}", LocalPort, Token);
 
-        // 端口规则缺失时自动放行（弹一次 UAC）：固定端口的防火墙规则不绑程序路径，
-        // 更新版本后依然有效，不会再出现「每次更新都要重新放行」的问题。
-        FirewallHelper.EnsureInboundRule(LocalPort, msg => _logger.LogInformation("{Msg}", msg));
-        FirewallHelper.EnsureInboundRuleOnUpdate(LocalPort, msg => _logger.LogInformation("{Msg}", msg));
+        // 防火墙不再自动放行：需要局域网直连时，在「设置 → 远程监控」中手动点击
+        // 「放行防火墙」（一次 UAC，按端口放行，与版本无关）；不开也会自动走 Tunnel 中转。
 
         _running = true;
         _logger.LogInformation("远程监控服务已启动");

@@ -131,6 +131,7 @@ foreach (var i in args)
     startInfo.ArgumentList.Add(i);
 }
 startInfo.EnvironmentVariables["ClassPixelPro_PackageRoot"] = root;  // 防止因环境变量已设置导致启动器崩溃
+
 Process.Start(startInfo);
 
 return 0;
