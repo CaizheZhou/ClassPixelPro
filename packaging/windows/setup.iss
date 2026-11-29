@@ -39,16 +39,8 @@ CloseApplications=force
 Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{userdesktop}\{#AppName}"; Filename: "{app}\ClassPixelPro.Desktop.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userdesktop}\{#AppName}"; Filename: "{app}\ClassPixelPro.Desktop.exe"; WorkingDir: "{app}"
 Name: "{userstartmenu}\{#AppName}\{#AppName}"; Filename: "{app}\ClassPixelPro.Desktop.exe"; WorkingDir: "{app}"
-
-[Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："; Flags: checkedonce
-Name: "autostart"; Description: "开机自动启动 ClassPixelPro"; GroupDescription: "附加任务："; Flags: uncheckedonce
-
-[Registry]
-; 开机自启（仅勾选时写入 HKCU，无需管理员；卸载时自动清除）
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\ClassPixelPro.Desktop.exe"""; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\ClassPixelPro.Desktop.exe"; WorkingDir: "{app}"; Description: "启动 {#AppName}"; Flags: nowait postinstall skipifsilent
