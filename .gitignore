@@ -386,3 +386,6 @@ _packtmp/
 
 # Mimosa 安全插件内部状态（勿入库）
 .mimosa/
+
+# 本地 Linux 交叉编译验证用的临时 secrets stub（勿提交）
+ClassPixelPro/Services/SpeechService/GptSovitsSecrets.PublishStub.cs
