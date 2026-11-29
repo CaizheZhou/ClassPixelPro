@@ -1,0 +1,5 @@
+#!/bin/bash
+# deb 卸载前：停止运行中的应用（用户数据 /opt/ClassPixelPro/data 在 purge 时由 dpkg 删除，默认保留）
+pkill -f "/opt/ClassPixelPro" 2>/dev/null || true
+sleep 1
+exit 0

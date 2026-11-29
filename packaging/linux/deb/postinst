@@ -1,0 +1,17 @@
+#!/bin/bash
+# deb 安装后配置：权限、安装形态标记、桌面/菜单缓存刷新
+set -e
+APP_DIR="/opt/ClassPixelPro"
+
+chmod +x "$APP_DIR/ClassPixelPro.Desktop" "$APP_DIR/start-classpixelpro.sh" 2>/dev/null || true
+# 系统安装形态：应用内快捷方式操作走系统目录
+echo -n "deb" > "$APP_DIR/PackageType"
+
+# 数据目录就绪（保留升级前的用户数据）
+mkdir -p "$APP_DIR/data"
+
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database >/dev/null 2>&1 || true
+command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+
+echo "ClassPixelPro 已安装：应用菜单搜索 ClassPixelPro，或运行 /opt/ClassPixelPro/start-classpixelpro.sh"
+echo "数据目录：$APP_DIR/data"

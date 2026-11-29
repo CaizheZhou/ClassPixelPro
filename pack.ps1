@@ -162,12 +162,14 @@ $ZipPath = Join-Path (Split-Path $RepoRoot -Parent) $ZipName
 $packTmp = Join-Path $TempDir "pack_tmp"
 if (Test-Path $packTmp) { Remove-Item $packTmp -Recurse -Force }
 
-# Linux 发布包：附加启动脚本/说明/桌面入口（Windows 包不需要）
+# Linux 发布包：附加启动脚本/说明/桌面入口/一键安装卸载脚本（Windows 包不需要）
 if ($OsName -eq "linux") {
     $LinuxPackagingDir = Join-Path $RepoRoot "packaging/linux"
     if (Test-Path $LinuxPackagingDir) {
-        Copy-Item "$LinuxPackagingDir/*" $DistPath -Force
-        C-Ok "已附加 Linux 启动脚本与说明（start-classpixelpro.sh / README-Linux.md / .desktop）"
+        Copy-Item "$LinuxPackagingDir/*" $DistPath -Force -Exclude "deb"
+        # deb 子目录是 deb 打包模板（CI 用），不进便携 zip
+        Remove-Item "$DistPath/deb" -Recurse -Force -ErrorAction SilentlyContinue
+        C-Ok "已附加 Linux 启动脚本/说明/.desktop/一键安装卸载脚本"
     }
 }
 

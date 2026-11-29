@@ -5,6 +5,17 @@
 
 > 发版流程会按 `## [版本号]` 提取对应段落作为 Release 说明，新版本发布前请在本文件顶部添加对应段落。
 
+## [2.4.0.1]
+
+### 🚀 新功能
+
+- **Linux 一键安装/卸载脚本**：便携压缩包内置 `install.sh`——`sudo ./install.sh --autostart` 一条命令完成安装：应用装入 /opt/ClassPixelPro、注册应用菜单与图标、创建桌面快捷方式、可选创建开机自启动项（XDG autostart），并写入系统安装形态标记；`uninstall.sh` 对应卸载（默认保留 data 用户数据，--purge 彻底清除）。
+- **deb 安装包（麒麟/UOS/Ubuntu/Debian）**：CI 发版时同步产出 amd64 与 arm64 的 `.deb`——`sudo dpkg -i classpixelpro_*.deb` 一条命令完成系统级安装（/opt 应用 + /usr/share 菜单图标 + /usr/bin/classpixelpro 命令行入口），dpkg 卸载干净无残留。安装形态下应用内快捷方式操作自动走系统目录。
+
+### 🛠 改进
+
+- **Linux 便携包**附带安装/卸载脚本，README-Linux 同步安装方式说明。
+
 ## [2.4.0.0]
 
 ### 🚀 新功能
