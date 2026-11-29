@@ -60,7 +60,8 @@ jobs:
           # ISCC 的工作目录是 iss 所在目录，{#DistDir} 必须传绝对路径
           $dist = (Resolve-Path '../ci-dist').Path   # pack.ps1 的 DistDir 相对仓库根的上一级
           & $iscc packaging/windows/setup.iss "/DDistDir=$dist" "/DAppVersion=$env:RELEASE_TAG"
-          Get-ChildItem "$dist/*.exe" 
+          Move-Item "$dist/ClassPixelPro_${env:RELEASE_TAG}_windows-x64-setup.exe" ./ -Force
+          Get-ChildItem ./*.exe 
 
       - name: Generate release notes
         shell: pwsh
