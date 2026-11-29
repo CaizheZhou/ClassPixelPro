@@ -57,8 +57,10 @@ jobs:
           choco install innosetup -y --no-progress
           $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) { throw 'ISCC.exe not found after innosetup install' }
-          & $iscc packaging/windows/setup.iss /DDistDir=ci-dist /DAppVersion=$env:RELEASE_TAG
-          Get-ChildItem ci-dist/*.exe
+          # ISCC 的工作目录是 iss 所在目录，{#DistDir} 必须传绝对路径
+          $dist = (Resolve-Path 'ci-dist').Path
+          & $iscc packaging/windows/setup.iss "/DDistDir=$dist" "/DAppVersion=$env:RELEASE_TAG"
+          Get-ChildItem "$dist/*.exe" 
 
       - name: Generate release notes
         shell: pwsh
