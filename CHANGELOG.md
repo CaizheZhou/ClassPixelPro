@@ -1,9 +1,21 @@
-# 更新日志
+﻿# 更新日志
 
 > 发版流程会按 `## [版本号]` 提取对应段落作为 Release 说明，新版本发布前请在本文件顶部添加对应段落。
 # 更新日志
 
 > 发版流程会按 `## [版本号]` 提取对应段落作为 Release 说明，新版本发布前请在本文件顶部添加对应段落。
+
+## [2.4.0.0]
+
+### 🚀 新功能
+
+- **Linux 端全功能支持**：摄像头拍照、计划录像、人脸考勤（YuNet 检测 + SFace 识别）在 Linux 端全面解锁，与 Windows 功能对齐。底层 OpenCV 库全量迁移到 OpenCvSharp5（官方提供 linux-x64 / linux-arm64 原生包），银河麒麟 V10+、统信 UOS、Ubuntu 20.04+、Debian 11+ 及飞腾/鲲鹏 arm64 平台均可使用全部功能。
+- **Linux 摄像头设备枚举**：按 V4L2 标准枚举 /dev/video* 设备并读取真实摄像头名称，打开链路与 Windows 一致走「首选后端 → 回退后端」策略（V4L → ANY）。
+
+### 🛠 改进
+
+- **Linux 计划录像编码适配**：Linux 端没有 Windows 的 MediaFoundation，录像改用 OpenCV 内置 mp4v 编码器直接输出 MP4（Windows 端保持 H.264 优先不变）。
+- **桌面插件 SDK 同步升级**：插件若直接引用了 OpenCvSharp，需随本次升级到 OpenCvSharp5（4.x 与 5.x 的 Dnn/FourCC/编码参数 API 有不兼容变更，详见插件开发文档）。
 
 ## [2.3.6.6]
 
