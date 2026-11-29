@@ -60,9 +60,9 @@ public sealed class CameraCaptureService : IDisposable
     }
 
     /// <summary>
-    /// 平台是否支持摄像头采集。
+    /// 平台是否支持摄像头采集。Windows（MSMF/DirectShow）与 Linux（V4L2，麒麟/UOS 等）均支持。
     /// </summary>
-    public bool IsSupported => OperatingSystem.IsWindows();
+    public bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
 
     /// <summary>
     /// 当前选中的摄像头索引。
@@ -171,18 +171,14 @@ public sealed class CameraCaptureService : IDisposable
     /// 枚举可用摄像头列表。
     /// </summary>
     /// <remarks>
-    /// OpenCV 无法直接枚举摄像头名称，此处通过逐个尝试打开索引 0-9 来探测可用设备。
-    /// 仅在 Windows 上执行探测；其他平台返回空列表。
+    /// OpenCV 无法直接枚举摄像头名称，此处按平台取系统设备列表：
+    /// Windows 走 SetupAPI（WindowsCameraEnumerator），Linux 枚举 V4L2 设备节点（/dev/video*）。
+    /// 系统枚举不可用时回退为逐个尝试打开索引 0-9 探测。
     /// 探测结果缓存 60 秒（<see cref="CamerasCacheTtl"/>），避免 /status 端点每次调用
     /// 都逐个打开 10 个摄像头（累计耗时数秒）。
     /// </remarks>
     public List<CameraInfo> GetCameras()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return new List<CameraInfo>();
-        }
-
         // 命中缓存直接返回副本，避免外部修改污染缓存
         lock (_camerasCacheLock)
         {
@@ -194,10 +190,15 @@ public sealed class CameraCaptureService : IDisposable
 
         var result = new List<CameraInfo>();
 
-        // 摄像头列表以系统设备枚举为准（SetupAPI，纯 Win32，任何 Windows 都可用）。
-        // 此前按索引 0~9 逐个 VideoCapture(i, DSHOW) 探测：DSHOW 打开失败时会回落到默认设备，
+        // 摄像头列表以系统设备枚举为准：
+        // Windows 用 SetupAPI（纯 Win32，任何 Windows 都可用）。此前按索引 0~9 逐个
+        // VideoCapture(i, DSHOW) 探测：DSHOW 打开失败时会回落到默认设备，
         // 导致只有 1 个摄像头也被报成 9 个；名称也只能拼 "Camera N" 占位符。
-        var deviceNames = WindowsCameraEnumerator.GetCameraNames();
+        // Linux 用 V4L2 设备节点（/dev/video*，麒麟/UOS 等均遵循该标准）。
+        var isWindows = OperatingSystem.IsWindows();
+        var deviceNames = isWindows
+            ? WindowsCameraEnumerator.GetCameraNames()
+            : LinuxCameraEnumerator.GetCameraNames();
         if (deviceNames.Count > 0)
         {
             for (var i = 0; i < deviceNames.Count; i++)
@@ -212,13 +213,14 @@ public sealed class CameraCaptureService : IDisposable
         }
         else
         {
-            // 系统枚举不可用（非 Windows / 权限受限）→ 回退到逐个探测，至少保证能用
+            // 系统枚举不可用（权限受限等）→ 回退到逐个探测，至少保证能用
             _logger.LogWarning("系统摄像头枚举不可用，回退为按索引探测");
+            var probeApi = isWindows ? VideoCaptureAPIs.MSMF : VideoCaptureAPIs.V4L;
             for (int i = 0; i < 10; i++)
             {
                 try
                 {
-                    using var probe = new VideoCapture(i, VideoCaptureAPIs.MSMF);
+                    using var probe = new VideoCapture(i, probeApi);
                     if (probe.IsOpened())
                     {
                         result.Add(new CameraInfo { Index = i, Name = $"摄像头 {i}", IsDefault = i == 0 });
@@ -283,16 +285,21 @@ public sealed class CameraCaptureService : IDisposable
     private void OpenCamera()
     {
         _capture?.Dispose();
-        // MSMF 优先：实测该后端能干净地打开设备并返回真实后端名；
-        // DSHOT 后端在本机打开不存在的索引时不报错而是回落默认设备，还会刷 QI 错误，
+        // Windows：MSMF 优先——实测该后端能干净地打开设备并返回真实后端名；
+        // DSHOW 后端打开不存在的索引时不报错而是回落默认设备，还会刷 QI 错误，
         // 这正是此前「采集连续失败 → 重开摄像头」的来源。仅在 MSMF 打不开时回退 DSHOW。
-        _capture = new VideoCapture(_currentIndex, VideoCaptureAPIs.MSMF);
+        // Linux：V4L2（V4L）是标准摄像头后端，打不开再回退 ANY 自动选择。
+        var isWindows = OperatingSystem.IsWindows();
+        var primary = isWindows ? VideoCaptureAPIs.MSMF : VideoCaptureAPIs.V4L;
+        var fallback = isWindows ? VideoCaptureAPIs.DSHOW : VideoCaptureAPIs.ANY;
+        _capture = new VideoCapture(_currentIndex, primary);
         if (!_capture.IsOpened())
         {
             _capture.Release();
             _capture.Dispose();
-            _logger.LogWarning("MSMF 后端打开摄像头 {Index} 失败，回退 DSHOW", _currentIndex);
-            _capture = new VideoCapture(_currentIndex, VideoCaptureAPIs.DSHOW);
+            _logger.LogWarning("{Primary} 后端打开摄像头 {Index} 失败，回退 {Fallback}",
+                primary, _currentIndex, fallback);
+            _capture = new VideoCapture(_currentIndex, fallback);
         }
         if (_capture.IsOpened())
         {
@@ -304,7 +311,7 @@ public sealed class CameraCaptureService : IDisposable
             // 关键：强制 MJPG 编码。默认 YUY2 是未压缩格式，720p@30 需要 ~220 MB/s，
             // 远超 USB 2.0 总线带宽（~35 MB/s），设备实际只能跑 5-10fps——这就是
             // "画面不流畅"的隐藏根因。MJPG 压缩后 ~20 MB/s，30fps 可达。
-            _capture.Set(VideoCaptureProperties.FourCC, FourCC.MJPG);
+            _capture.Set(VideoCaptureProperties.FourCC, FourCC.FromString("MJPG"));
             _logger.LogInformation(
                 "摄像头 {Index} 已打开，1280x720@30fps MJPG（实际 {Fps:F0}fps {W}x{H}）",
                 _currentIndex, _capture.Get(VideoCaptureProperties.Fps),
@@ -324,11 +331,6 @@ public sealed class CameraCaptureService : IDisposable
     /// <returns>JPEG 字节数组；采集失败时返回空数组。</returns>
     public byte[] CaptureFrameAsJpeg(int quality = 40)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            throw new PlatformNotSupportedException("摄像头采集仅在 Windows 上可用");
-        }
-
         lock (_captureLock)
         {
             if (_capture == null || !_capture.IsOpened())
@@ -348,7 +350,7 @@ public sealed class CameraCaptureService : IDisposable
                 {
                     _consecutiveFailures = 0;
                     // 编码为 JPEG
-                    var paramsVec = new int[] { (int)ImwriteFlags.JpegQuality, Math.Clamp(quality, 1, 100) };
+                    var paramsVec = new[] { new ImageEncodingParam(ImwriteFlags.JpegQuality, Math.Clamp(quality, 1, 100)) };
                     Cv2.ImEncode(".jpg", frame, out var bytes, paramsVec);
                     return bytes;
                 }
@@ -377,11 +379,6 @@ public sealed class CameraCaptureService : IDisposable
     /// <returns>调用方负责释放；失败返回 null。</returns>
     public Mat? GrabFrame()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            throw new PlatformNotSupportedException("摄像头采集仅在 Windows 上可用");
-        }
-
         lock (_captureLock)
         {
             if (_capture == null || !_capture.IsOpened())

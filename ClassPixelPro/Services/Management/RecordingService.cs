@@ -310,30 +310,40 @@ public sealed class RecordingService : IDisposable
 
             if (state.Writer == null)
             {
-                // 优先用 Windows 自带的 H.264 编码器（MediaFoundation）：
-                // 之前的 mp4v（MPEG-4 Part 2）浏览器解不了，录制记录在后台播放是黑屏。
+                // Windows：优先用系统自带的 H.264 编码器（MediaFoundation）——
+                // mp4v（MPEG-4 Part 2）浏览器解不了，录制记录在后台播放是黑屏；
                 // N/KN 精简版系统缺 MediaFoundation 时退回 mp4v（文件仍会上传，只是网页端可能播不了）。
+                // Linux（麒麟/UOS 等）：没有 MediaFoundation，OpenCV 的 openmp4v writer 直接以
+                // mp4v 编码写 MP4（CAP_ANY 让 OpenCV 自选后端）；发行版若缺 ffmpeg 运行库会打不开，
+                // 此时抛错走录制的失败保留路径，与 H.264 不可用的处理一致。
                 VideoWriter? writer = null;
-                try
+                if (OperatingSystem.IsWindows())
                 {
-                    writer = new VideoWriter(state.TempPath!, VideoCaptureAPIs.MSMF,
-                        VideoWriter.FourCC('H', '2', '6', '4'), VideoFps, size, true);
-                    if (!writer.IsOpened())
+                    try
                     {
-                        writer.Dispose();
+                        writer = new VideoWriter(state.TempPath!, VideoCaptureAPIs.MSMF,
+                            FourCC.FromFourChars('H', '2', '6', '4'), VideoFps, size, true);
+                        if (!writer.IsOpened())
+                        {
+                            writer.Dispose();
+                            writer = null;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "H.264（MediaFoundation）编码器不可用，退回 mp4v");
+                        writer?.Dispose();
                         writer = null;
                     }
                 }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "H.264（MediaFoundation）编码器不可用，退回 mp4v");
-                    writer?.Dispose();
-                    writer = null;
-                }
                 if (writer == null)
                 {
-                    _logger.LogWarning("录制将使用 mp4v 编码（无 H.264 编码器），网页端可能无法播放");
-                    writer = new VideoWriter(state.TempPath!, VideoWriter.FourCC('m', 'p', '4', 'v'), VideoFps, size);
+                    if (OperatingSystem.IsWindows())
+                    {
+                        _logger.LogWarning("录制将使用 mp4v 编码（无 H.264 编码器），网页端可能无法播放");
+                    }
+                    writer = new VideoWriter(state.TempPath!, FourCC.FromFourChars('m', 'p', '4', 'v'),
+                        VideoFps, size, true);
                     if (!writer.IsOpened())
                     {
                         writer.Dispose();

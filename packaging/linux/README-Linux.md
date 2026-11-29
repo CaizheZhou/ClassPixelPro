@@ -46,8 +46,8 @@ cp classpixelpro.desktop ~/.local/share/applications/
 | 课表显示 / 集控同步 / 时间校准 | ✅ 完整支持 |
 | 通知提醒 / 语音播报（在线 TTS） | ✅ 完整支持 |
 | 考试模式（临时课表/静音） | ✅ 完整支持 |
-| 摄像头拍照 / 计划录像 | ⚠️ 暂不支持（Windows 专属，后续版本适配） |
-| 人脸考勤 | ⚠️ 暂不支持（依赖摄像头与 OpenCV native） |
+| 摄像头拍照 / 计划录像 | ✅ 支持（V4L2 摄像头；录像为 mp4v 编码，浏览器播放需注意兼容性） |
+| 人脸考勤（YuNet 检测 + SFace 识别） | ✅ 支持（模型与 Windows 共用，摄像头依赖同上） |
 | 远程监控（截屏/音频回传） | ⚠️ 部分支持（依赖桌面环境，UKUI/GNOME 走 PipeWire 截屏） |
 | Windows 防火墙自动放行 | ➖ 不需要（Linux 无此机制） |
 

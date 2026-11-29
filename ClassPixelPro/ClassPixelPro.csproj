@@ -96,10 +96,16 @@
         <!-- NAudio 2.2.x 拆成多个子包，门面包只做类型转发；直接引用需要用到的子包 -->
         <PackageReference Include="NAudio.Core" Version="2.2.1" />
         <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
-        <!-- 远程监控/录像/人脸：OpenCV 包装（编译期跨平台引用；native 运行时按发布平台选择，
-             Linux 对应麒麟/UOS 等国产系统的 x64 与 arm64（飞腾/鲲鹏）） -->
-        <PackageReference Include="OpenCvSharp4" Version="4.10.0.20240616" />
-        <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.10.0.20240616" Condition="'$(Platforms_Windows)'=='true'" />
+        <!-- 远程监控/录像/人脸：OpenCV 包装。OpenCvSharp5 三个官方 runtime 包并存，
+             编译/发布按 RID 自动挑选（win-x64 / linux-x64 / linux-arm64），
+             Linux 对应麒麟/UOS 等国产系统的 x64 与 arm64（飞腾/鲲鹏）。
+             5.x 相比 4.x 的 API 变化：Dnn 门面移入 Cv2.Dnn 嵌套类与 Dnn.Net 静态方法、
+             BlobFromImage 迁至 Cv2.Dnn、FourCC 改为结构体（FromFourChars/FromString 工厂）、
+             Mat.ToBytes/ImEncode 编码参数改用 ImageEncodingParam。 -->
+        <PackageReference Include="OpenCvSharp5" Version="5.1.0.20261125" />
+        <PackageReference Include="OpenCvSharp5.runtime.win" Version="5.1.0.20261125" />
+        <PackageReference Include="OpenCvSharp5.official.runtime.linux-x64" Version="5.1.0.20261125" />
+        <PackageReference Include="OpenCvSharp5.official.runtime.linux-arm64" Version="5.1.0.20261125" />
 	</ItemGroup>
     <!-- 远程监控：引用 ASP.NET Core 框架以使用 Kestrel + WebSocket -->
     <ItemGroup>

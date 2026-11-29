@@ -114,18 +114,18 @@ public sealed class FaceFeatureExtractor : IDisposable
 
             try
             {
-                // ReadNetFromOnnx 是同步阻塞的，37MB 的 SFace 载入要好几秒。
+                // ReadNetFromONNX 是同步阻塞的，37MB 的 SFace 载入要好几秒。
                 // 调用方应放到后台线程，否则会卡住界面。
                 Dnn.Net? net;
                 try
                 {
-                    net = Dnn.CvDnn.ReadNetFromOnnx(modelPath);
+                    net = Dnn.Net.ReadNetFromONNX(modelPath, Dnn.EngineType.Auto);
                 }
                 catch (Exception) when (!AsciiModelPath.IsAscii(modelPath))
                 {
                     // 路径含中文时退化成「读进内存再解析」，与路径彻底无关。
                     _logger.LogWarning("识别模型按路径加载失败，改用内存方式重试：{Path}", modelPath);
-                    net = Dnn.CvDnn.ReadNetFromOnnx(File.ReadAllBytes(modelPath));
+                    net = Dnn.Net.ReadNetFromONNX(File.ReadAllBytes(modelPath), Dnn.EngineType.Auto);
                 }
 
                 if (net == null || net.Empty())
@@ -186,9 +186,9 @@ public sealed class FaceFeatureExtractor : IDisposable
 
                 // 预处理跟着实际载入的文件走，不跟着设置走。
                 using var blob = _isArcFace
-                    ? Dnn.CvDnn.BlobFromImage(aligned, 1.0 / 127.5, new Size(AlignSize, AlignSize),
+                    ? Cv2.Dnn.BlobFromImage(aligned, 1.0 / 127.5, new Size(AlignSize, AlignSize),
                         new Scalar(127.5, 127.5, 127.5), true, false)
-                    : Dnn.CvDnn.BlobFromImage(aligned, 1.0, new Size(AlignSize, AlignSize),
+                    : Cv2.Dnn.BlobFromImage(aligned, 1.0, new Size(AlignSize, AlignSize),
                         new Scalar(0, 0, 0), true, false);
 
                 _net.SetInput(blob, "");

@@ -250,7 +250,7 @@ public sealed class EnrollmentService : IDisposable
 
                     if (onPreview != null)
                     {
-                        var preview = frame.ToBytes(".jpg", new[] { (int)ImwriteFlags.JpegQuality, 80 });
+                        var preview = frame.ToBytes(".jpg", new[] { new ImageEncodingParam(ImwriteFlags.JpegQuality, 80) });
                         if (preview.Length > 0) onPreview(preview);
                     }
 
@@ -676,7 +676,7 @@ public sealed class EnrollmentService : IDisposable
                     return (null, "摄像头已打开，但读不到画面。");
                 }
 
-                var jpeg = frame.ToBytes(".jpg", new[] { (int)ImwriteFlags.JpegQuality, 85 });
+                var jpeg = frame.ToBytes(".jpg", new[] { new ImageEncodingParam(ImwriteFlags.JpegQuality, 85) });
                 return (jpeg, $"摄像头正常，分辨率 {frame.Width}×{frame.Height}。");
             }
             finally
@@ -932,7 +932,7 @@ public sealed class EnrollmentService : IDisposable
             if (w <= 0 || h <= 0) return "";
 
             using var crop = new Mat(image, new Rect(x, y, w, h));
-            var bytes = crop.ToBytes(".jpg", new[] { (int)ImwriteFlags.JpegQuality, 90 });
+            var bytes = crop.ToBytes(".jpg", new[] { new ImageEncodingParam(ImwriteFlags.JpegQuality, 90) });
             File.WriteAllBytes(path, bytes);
             return name;
         }
@@ -956,7 +956,7 @@ public sealed class EnrollmentService : IDisposable
             if (w <= 0 || h <= 0) return null;
 
             using var crop = new Mat(image, new Rect(x, y, w, h));
-            return crop.ToBytes(".jpg", new[] { (int)ImwriteFlags.JpegQuality, 80 });
+            return crop.ToBytes(".jpg", new[] { new ImageEncodingParam(ImwriteFlags.JpegQuality, 80) });
         }
         catch
         {
@@ -980,7 +980,7 @@ public sealed class EnrollmentService : IDisposable
                     HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 200, 0), 2);
             }
 
-            return canvas.ToBytes(".jpg", new[] { (int)ImwriteFlags.JpegQuality, 85 });
+            return canvas.ToBytes(".jpg", new[] { new ImageEncodingParam(ImwriteFlags.JpegQuality, 85) });
         }
         catch
         {

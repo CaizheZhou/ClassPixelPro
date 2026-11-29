@@ -625,7 +625,7 @@ public sealed class AttendanceService : IDisposable
         try
         {
             if (File.Exists(path)) return;
-            var bytes = frame.ToBytes(".jpg", new[] { (int)ImwriteFlags.JpegQuality, 88 });
+            var bytes = frame.ToBytes(".jpg", new[] { new ImageEncodingParam(ImwriteFlags.JpegQuality, 88) });
             File.WriteAllBytes(path, bytes);
         }
         catch

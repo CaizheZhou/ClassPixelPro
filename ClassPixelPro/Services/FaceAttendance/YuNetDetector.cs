@@ -50,7 +50,7 @@ public sealed class DetectedFace
 /// 所以 P/Invoke 这条路也走不通（已实测 0/9 命中）。
 /// </para>
 /// <para>
-/// 因此这里把 YuNet 当普通 ONNX 通过 <c>Dnn.CvDnn.ReadNetFromOnnx</c> 加载，
+/// 因此这里把 YuNet 当普通 ONNX 通过 <c>Dnn.Net.ReadNetFromONNX</c> 加载，
 /// 自己实现后处理（解码 + NMS）。YuNet 的 ONNX 有 12 个输出层
 /// （<c>cls_{8,16,32}</c>、<c>obj_{8,16,32}</c>、<c>bbox_{8,16,32}</c>、<c>kps_{8,16,32}</c>），
 /// 语义与官方 <c>FaceDetectorYN</c> 完全一致，后处理算法照官方 <c>detector.cpp</c> 复刻。
@@ -147,17 +147,17 @@ public sealed class YuNetDetector : IDisposable
 
             try
             {
-                // CvDnn 有字节数组重载，路径含中文时退化成「读进内存再解析」。
+                // ReadNetFromONNX 有字节数组重载，路径含中文时退化成「读进内存再解析」。
                 // 主程序的配置目录在 %APPDATA% 下，Windows 用户名可能是中文，这个坑必须防住。
                 Dnn.Net? net;
                 try
                 {
-                    net = Dnn.CvDnn.ReadNetFromOnnx(modelPath);
+                    net = Dnn.Net.ReadNetFromONNX(modelPath, Dnn.EngineType.Auto);
                 }
                 catch (Exception) when (!AsciiModelPath.IsAscii(modelPath))
                 {
                     _logger.LogWarning("YuNet 按路径加载失败，改用内存方式重试：{Path}", modelPath);
-                    net = Dnn.CvDnn.ReadNetFromOnnx(File.ReadAllBytes(modelPath));
+                    net = Dnn.Net.ReadNetFromONNX(File.ReadAllBytes(modelPath), Dnn.EngineType.Auto);
                 }
 
                 if (net == null || net.Empty())
@@ -252,7 +252,7 @@ public sealed class YuNetDetector : IDisposable
 
                 // 每次都重新构造 blob——绝对不能按尺寸缓存复用：同一尺寸的第二张图
                 // 会拿到第一张图的像素，录入时整批照片就全变成第一张的检测结果了。
-                using var blob = Dnn.CvDnn.BlobFromImage(canvas, 1.0, new Size(ModelInputSize, ModelInputSize),
+                using var blob = Cv2.Dnn.BlobFromImage(canvas, 1.0, new Size(ModelInputSize, ModelInputSize),
                     new Scalar(0, 0, 0), true, false);
                 _net.SetInput(blob);
 
