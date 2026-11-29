@@ -10,48 +10,44 @@ namespace ClassPixelPro.Services;
 /// Windows 防火墙入站规则维护（仅 Windows）。
 /// <para>
 /// 远程监控的 HTTP/WS 服务监听 0.0.0.0，局域网其他设备（教师手机）要直连必须有一条
-/// 允许入站的防火墙规则。而 Windows 在首次弹窗放行时，是按「当时的可执行文件完整路径」
-/// 记录的规则；自动更新会把应用解包到新的 app-&lt;版本&gt; 目录，路径一变规则立刻失效——
-/// 表现为「只有开着软件的这台电脑能用浏览器连，手机打开就退回 Tunnel 中转」，
-/// 且不��何报错。这里在每次启动 HTTP 服务时用当前可执行文件路径重建规则。
+/// 允许入站的防火墙规则。历史方案按「程序路径」建规则，有两个致命缺陷：
+/// 1) 自动更新换 app-&lt;版本&gt; 目录，路径一变规则失效，每次更新都要重新放行；
+/// 2) 启动器用 app-current 目录联接固定路径启动，但 Windows 防火墙的弹窗判定
+///    使用解析后的真实路径，与规则里的联接路径不匹配，照样弹窗。
+/// 现方案：远程监控改用<b>固定默认端口</b>（41226，被占用时才回退随机端口并退回 Tunnel），
+/// 规则按「端口」建立（不绑定程序路径），与版本更新完全无关——放行一次永久生效。
+/// 需要管理员权限；无权限时静默失败并在日志中给出人工处理指引，不影响功能（可退回 Tunnel）。
 /// </para>
-/// <para>需要管理员权限；无权限时静默失败并在日志中给出人工处理指引，不影响功能（可退回 Tunnel）。</para>
 /// </summary>
 public static class FirewallHelper
 {
     private const string RuleName = "ClassPixelPro 远程监控";
 
+    /// <summary>远程监控服务的固定默认端口（与 RemoteMonitorService.MonitorPort 保持一致）。</summary>
+    public const int DefaultMonitorPort = 41226;
+
     /// <summary>
-    /// 为当前可执行文件路径确保存在一条允许入站的 TCP 规则，并清理指向旧版本目录的失效规则。
+    /// 为固定端口确保存在入站放行规则，并清理旧版本遗留的按路径规则。
+    /// 在远程监控 HTTP 服务每次启动时调用；非管理员环境静默失败。
     /// </summary>
     public static void EnsureInboundRule(int port, Action<string>? log = null)
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var exePath = Environment.ProcessPath;
-        if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return;
-
         try
         {
-            // 1) 清理指向其它路径的同名旧规则（多版本共存时只保留当前版本的）
+            // 端口规则已存在 → 无需任何操作（绝大多数启动走这里）
+            if (HasPortRule()) return;
+
             Run("netsh", "advfirewall firewall delete rule name=\"" + RuleName + "\"");
-            // 2) 为当前 exe 路径建立入站放行规则（所有配置文件类型，机房/教室网络常被标为「公用」）
             var (exitCode, output) = Run("netsh", "advfirewall firewall add rule name=\"" + RuleName + "\" " +
-                         "dir=in action=allow protocol=TCP localport=" + port + " " +
-                         "profile=any program=\"" + exePath + "\" enable=yes");
+                         "dir=in action=allow protocol=TCP localport=" + port + " profile=any enable=yes");
             // netsh 权限不足时返回非 0 退出码且不抛异常，必须显式检查，否则会误报成功
-            if (exitCode == 0)
-            {
-                log?.Invoke($"已更新防火墙入站规则：{exePath} 端口 {port}");
-            }
-            else
-            {
-                log?.Invoke($"防火墙入站规则更新失败（netsh 退出码 {exitCode}）：{output.Trim()}。" +
-                            "局域网直连可能被拦截，远程监控将退回 Tunnel 中转。" +
-                            "请以管理员身份运行一次本程序，或手动执行：" +
-                            $"netsh advfirewall firewall add rule name=\"{RuleName}\" dir=in action=allow " +
-                            $"protocol=TCP localport={port} profile=any");
-            }
+            log?.Invoke(exitCode == 0
+                ? $"已更新防火墙入站规则：端口 {port}（不绑定程序路径，更新版本不再失效）"
+                : $"防火墙入站规则更新失败（netsh 退出码 {exitCode}）：{output.Trim()}。" +
+                  "局域网直连可能被拦截，远程监控将退回 Tunnel 中转。请以管理员身份运行一次本程序，" +
+                  "或在「设置 → 远程监控」中点击「放行防火墙」。");
         }
         catch (Exception ex)
         {
@@ -62,22 +58,16 @@ public static class FirewallHelper
     }
 
     /// <summary>
-    /// 版本更新后首次启动时自动确保放行规则存在。
-    /// <para>
-    /// 规则按「程序」放行而不是按端口：监控服务每次启动都随机换端口，写死端口的规则
-    /// 下一次启动就失效。检测到当前 exe 路径没有放行规则时自动重建——已提权则静默执行，
-    /// 未提原则弹一次 UAC；每个版本只提示一次，避免反复打扰。
-    /// </para>
+    /// 版本更新后首次启动的防火墙自愈：检测端口规则，缺失时自动弹一次 UAC 静默补上。
+    /// 端口规则与程序路径无关，补上后以后更新版本不再弹任何窗。
+    /// 返回是否确认已有可用规则（或本次成功放行）。
     /// </summary>
-    public static bool EnsureInboundRuleOnUpdate(Action<string>? log = null)
+    public static bool EnsureInboundRuleOnUpdate(int port, Action<string>? log = null)
     {
         if (!OperatingSystem.IsWindows()) return true;
 
-        var exePath = Environment.ProcessPath;
-        if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return false;
-
-        // 已有覆盖当前 exe 的规则 → 无需任何操作（绝大多数启动都走这里，不打扰用户）
-        if (HasRuleForPath(exePath)) return true;
+        // 端口规则已存在 → 无需任何操作（放行一次后绝大多数启动都走这里）
+        if (HasPortRule()) return true;
 
         // 本版本已询问过（用户拒绝或已自行处理）→ 不再重复弹 UAC
         if (WasPromptedForCurrentVersion())
@@ -88,28 +78,18 @@ public static class FirewallHelper
         }
         MarkPromptedForCurrentVersion();
 
-        if (IsElevated())
-        {
-            // 已以管理员身份运行（如机房常用的管理员启动方式）→ 静默完成，无需打扰
-            var (exitCode, _) = ApplyRule(exePath);
-            if (exitCode == 0)
-            {
-                log?.Invoke("检测到版本更新，已自动重建防火墙入站放行规则。");
-                return true;
-            }
-        }
-
-        // 未提权：自动弹一次 UAC 完成放行
-        var ok = EnsureInboundRuleElevated(0, out var message);
-        log?.Invoke(ok ? $"检测到版本更新，已自动放行防火墙。{message}" : $"自动放行防火墙未完成：{message}");
+        var ok = EnsureInboundRuleElevated(port, out var message);
+        log?.Invoke(ok ? $"检测到端口规则缺失，已自动放行防火墙（端口 {port}）。{message}"
+                       : $"自动放行防火墙未完成：{message}");
         return ok;
     }
 
-    /// <summary>当前 exe 路径是否已有入站放行规则（读取 netsh 规则无需管理员）。</summary>
-    private static bool HasRuleForPath(string exePath)
+    private static bool HasPortRule()
     {
+        // netsh show 无需管理员；端口规则存在时输出含 LocalPort 与允许动作
         var (_, output) = Run("netsh", "advfirewall firewall show rule name=\"" + RuleName + "\"");
-        return output.Contains(exePath, StringComparison.OrdinalIgnoreCase);
+        return output.Contains("LocalPort", StringComparison.OrdinalIgnoreCase) &&
+               output.Contains("允许", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsElevated()
@@ -124,14 +104,6 @@ public static class FirewallHelper
         {
             return false;
         }
-    }
-
-    /// <summary>以程序（不限端口）为范围重建入站放行规则，返回 (退出码, 输出)。</summary>
-    private static (int ExitCode, string Output) ApplyRule(string exePath)
-    {
-        Run("netsh", "advfirewall firewall delete rule name=\"" + RuleName + "\"");
-        return Run("netsh", "advfirewall firewall add rule name=\"" + RuleName + "\" " +
-                            "dir=in action=allow program=\"" + exePath + "\" enable=yes profile=any");
     }
 
     // 标记文件：记录「本次版本已询问过防火墙放行」，避免每次启动都弹 UAC
@@ -181,8 +153,9 @@ public static class FirewallHelper
     }
 
     /// <summary>
-    /// 以管理员权限重建入站规则（触发一次 UAC 提示）。
-    /// 供设置页「放行防火墙」按钮在用户明确点击时调用。
+    /// 以管理员权限重建「按端口」的入站规则（触发一次 UAC 提示）。
+    /// 供设置页「放行防火墙」按钮与版本更新自愈调用。端口规则不绑定程序路径，
+    /// 应用更新、监听程序变化都不影响规则有效性。
     /// </summary>
     public static bool EnsureInboundRuleElevated(int port, out string message)
     {
@@ -191,19 +164,11 @@ public static class FirewallHelper
             message = "仅 Windows 需要该操作";
             return false;
         }
+        if (port <= 0) port = DefaultMonitorPort;
 
-        var exePath = Environment.ProcessPath;
-        if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
-        {
-            message = "无法确定当前程序路径";
-            return false;
-        }
-
-        // port <= 0 时按程序放行（不限端口）：监控端口每次启动随机变化，按端口的规则下次就失效
-        var portPart = port > 0 ? $"protocol=TCP localport={port} " : "";
         var args = "netsh advfirewall firewall delete rule name=\"" + RuleName + "\" & "
-                   + "netsh advfirewall firewall add rule name=\"" + RuleName + "\" dir=in action=allow "
-                   + $"{portPart}profile=any program=\"{exePath}\" enable=yes";
+                 + "netsh advfirewall firewall add rule name=\"" + RuleName + "\" dir=in action=allow "
+                 + $"protocol=TCP localport={port} profile=any enable=yes";
         try
         {
             var psi = new ProcessStartInfo("cmd.exe", "/c " + args)
@@ -220,7 +185,7 @@ public static class FirewallHelper
             }
             proc.WaitForExit(30000);
             message = proc.ExitCode == 0
-                ? "防火墙放行规则已更新，局域网直连应可用"
+                ? $"防火墙已放行端口 {port}，局域网直连应可用"
                 : "操作未完成（可能取消了 UAC 提示）";
             return proc.ExitCode == 0;
         }

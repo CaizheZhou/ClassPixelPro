@@ -148,10 +148,10 @@ public sealed class RemoteMonitorService : IDisposable
         StartHttpServer();
         _logger.LogInformation("HTTP 服务器已启动，端口 {Port}，token={Token}", LocalPort, Token);
 
-        // 版本更新后首次启动自动放行防火墙（规则按程序而非端口，端口每次启动随机变化）：
-        // 自动更新会换 app-<版本> 目录，Windows 按旧 exe 路径记录的规则随即失效，
-        // 局域网直连（教师手机）被拦截。已存在规则时静默跳过，不会打扰用户。
-        FirewallHelper.EnsureInboundRuleOnUpdate(msg => _logger.LogInformation("{Msg}", msg));
+        // 端口规则缺失时自动放行（弹一次 UAC）：固定端口的防火墙规则不绑程序路径，
+        // 更新版本后依然有效，不会再出现「每次更新都要重新放行」的问题。
+        FirewallHelper.EnsureInboundRule(LocalPort, msg => _logger.LogInformation("{Msg}", msg));
+        FirewallHelper.EnsureInboundRuleOnUpdate(LocalPort, msg => _logger.LogInformation("{Msg}", msg));
 
         _running = true;
         _logger.LogInformation("远程监控服务已启动");
@@ -280,11 +280,30 @@ public sealed class RemoteMonitorService : IDisposable
         _logger.LogInformation("远程监控服务已停止");
     }
 
+    /// <summary>远程监控固定默认端口：防火墙按端口放行一次即永久生效（端口规则不绑程序路径，更新不失效）。
+    /// 端口被占用时回退随机端口（防火墙规则缺失时 Windows 会弹窗，可退回 Tunnel 中转）。</summary>
+    public const int MonitorPort = 41226;
+
     private void StartHttpServer()
+    {
+        // 优先固定端口（防火墙端口规则只对该端口有效）；占用时回退随机端口
+        try
+        {
+            StartHttpServerCore($"http://0.0.0.0:{MonitorPort}");
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "固定端口 {Port} 被占用，回退随机端口（防火墙需重新放行或走 Tunnel）", MonitorPort);
+        }
+        StartHttpServerCore("http://0.0.0.0:0");
+    }
+
+    private void StartHttpServerCore(string bindUrl)
     {
         var hostBuilder = new WebHostBuilder()
             .UseKestrel()
-            .UseUrls("http://0.0.0.0:0")
+            .UseUrls(bindUrl)
             .Configure(app =>
             {
                 // CORS：允许所有来源跨域访问（远程监控服务需要被班主任端浏览器跨域请求）
