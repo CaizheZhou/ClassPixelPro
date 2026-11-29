@@ -50,6 +50,16 @@ jobs:
           Move-Item "../ClassPixelPro_$($env:RELEASE_TAG)_windows-x64.zip" ./ -Force
           Get-ChildItem *.zip
 
+      # Windows 安装器（Inno Setup，用户级安装 %LocalAppData%，不破坏便携自更新机制）
+      - name: Build Windows setup installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw 'ISCC.exe not found after innosetup install' }
+          & $iscc packaging/windows/setup.iss /DDistDir=ci-dist /DAppVersion=$env:RELEASE_TAG
+          Get-ChildItem ci-dist/*.exe
+
       - name: Generate release notes
         shell: pwsh
         env:
@@ -110,7 +120,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = $env:RELEASE_TAG
-          $zips = (Get-ChildItem ./*.zip).FullName
+          $zips = (Get-ChildItem ./*.zip, ./*.exe | Sort-Object Name).FullName
           if (gh release view $tag --repo $env:GH_REPO 2>$null) {
             Write-Host "Release $tag already exists, deleting and recreating"
             gh release delete $tag --repo $env:GH_REPO --yes

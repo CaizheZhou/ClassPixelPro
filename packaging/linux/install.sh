@@ -41,7 +41,6 @@ cat > "/usr/share/applications/$APP_ID.desktop" <<EOF
 Type=Application
 Version=1.0
 Name=$APP_NAME
-Name[zh_CN]=班级课表大屏 $APP_NAME
 Comment=跨平台课表信息显示工具
 Comment[zh_CN]=适用于班级多媒体屏幕的课表信息显示工具
 Exec=$APP_DIR/start-classpixelpro.sh
