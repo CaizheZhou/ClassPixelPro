@@ -1,4 +1,4 @@
-; ClassPixelPro Windows 安装器（Inno Setup 6）
+﻿; ClassPixelPro Windows 安装器（Inno Setup 6）
 ; 用户级安装（无需管理员）：默认装到 %LocalAppData%\ClassPixelPro，
 ; 保持便携自更新机制可用（Launcher 在安装目录内自行换版本目录），
 ; 卸载默认保留 data 用户数据。
