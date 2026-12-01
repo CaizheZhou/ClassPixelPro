@@ -170,8 +170,10 @@ public partial class WelcomeWindow : MyWindow, INavigationPageFactory
             ".local/share/applications/cn.classpixelpro.app.desktop");
         var desktopPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "ClassPixelPro.desktop");
 
+        // isAutostart: true 让 Exec 带 --autostartup 参数（自启动模式下检测到已在运行直接退出，
+        // 避免重复启动第二个实例）。此前漏传会把自启动项写成普通启动项。
         if (ViewModel.CreateStartupShortcut)
-            await ShortcutHelpers.CreateFreedesktopShortcutAsync(startupPath);
+            await ShortcutHelpers.CreateFreedesktopShortcutAsync(startupPath, true);
         if (ViewModel.CreateStartMenuShortcut)
             await ShortcutHelpers.CreateFreedesktopShortcutAsync(startMenuPath);
         if (ViewModel.CreateDesktopShortcut)
