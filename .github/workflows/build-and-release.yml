@@ -219,63 +219,131 @@ jobs:
           dotnet publish ClassPixelPro.Desktop/ClassPixelPro.Desktop.csproj \
             -c Release -r linux-x64 --self-contained true \
             -p:PublishBuilding=true -p:PublishPlatform=linux \
-            -p:ClassPixelPro_PlatformTarget=x64 -o out/linux-x64 --nologo
+            -p:ClassPixelPro_PlatformTarget=x64 -o out/app-linux-x64 --nologo
 
       - name: Build linux-arm64
         run: |
           dotnet publish ClassPixelPro.Desktop/ClassPixelPro.Desktop.csproj \
             -c Release -r linux-arm64 --self-contained true \
             -p:PublishBuilding=true -p:PublishPlatform=linux \
-            -p:ClassPixelPro_PlatformTarget=arm64 -o out/linux-arm64 --nologo
+            -p:ClassPixelPro_PlatformTarget=arm64 -o out/app-linux-arm64 --nologo
+
+      # 启动器（与 Windows 便携包同构）：固定入口 + app-<版本> 版本目录，自动更新靠它切换版本
+      - name: Build launchers (both arches)
+        run: |
+          set -e
+          for arch in x64 arm64; do
+            dotnet publish ClassPixelPro.Launcher/ClassPixelPro.Launcher.csproj \
+              -c Release -r "linux-$arch" --self-contained true \
+              -p:PublishSingleFile=true -p:PublishAot=false \
+              -p:PublishBuilding=true -p:PublishPlatform=linux \
+              -p:ClassPixelPro_PlatformTarget="$arch" -o "out/launcher-linux-$arch" --nologo
+            test -f "out/launcher-linux-$arch/ClassPixelPro.Launcher" || { echo "launcher missing for $arch"; exit 1; }
+          done
+
+      # 组装与 Windows 便携包同构的目录：Launcher（固定入口）+ PackageType + app-<版本> 版本目录 + data/
+      # 这是自动更新的前提：客户端更新时把新版本解压成新的 app-<新版本> 目录并写 .current，
+      # Launcher 下次启动按 .current 选择版本目录。Linux 上 Deb/install.sh 也复用这一结构。
+      - name: Assemble dist (launcher + versioned app dir)
+        run: |
+          set -e
+          for arch in x64 arm64; do
+            dist="out/dist-linux-$arch"
+            rm -rf "$dist"
+            mkdir -p "$dist/app-${RELEASE_TAG}-0" "$dist/data"
+            # 启动器：整个发布目录一起拷（含 libMonoPosixHelper.so 等依赖），
+            # 再把发布名 ClassPixelPro.Launcher 重命名为固定入口 ClassPixelPro
+            cp -r "out/launcher-linux-$arch/." "$dist/"
+            rm -f "$dist/ClassPixelPro.Launcher.pdb"
+            mv "$dist/ClassPixelPro.Launcher" "$dist/ClassPixelPro"
+            chmod +x "$dist/ClassPixelPro"
+            # 应用本体进版本目录
+            cp -r "out/app-linux-$arch/." "$dist/app-${RELEASE_TAG}-0/"
+            chmod +x "$dist/app-${RELEASE_TAG}-0/ClassPixelPro.Desktop"
+            # 便携标记（PackagingType 由此决定：folder）
+            printf 'folder' > "$dist/PackageType"
+            # 启动脚本 / 说明 / 桌面入口 / 安装卸载脚本
+            cp packaging/linux/start-classpixelpro.sh packaging/linux/README-Linux.md                packaging/linux/classpixelpro.desktop packaging/linux/install.sh packaging/linux/uninstall.sh "$dist/"
+            chmod +x "$dist/start-classpixelpro.sh" "$dist/install.sh" "$dist/uninstall.sh"
+            ls -la "$dist" | head -12
+          done
 
       - name: Pack zips (with Linux launcher script & docs)
         run: |
           set -e
           for arch in x64 arm64; do
-            dir="out/linux-$arch"
-            cp packaging/linux/start-classpixelpro.sh "$dir/"
-            cp packaging/linux/README-Linux.md "$dir/"
-            cp packaging/linux/classpixelpro.desktop "$dir/"
-            cp packaging/linux/install.sh "$dir/"
-            cp packaging/linux/uninstall.sh "$dir/"
-            chmod +x "$dir/start-classpixelpro.sh" "$dir/ClassPixelPro.Desktop" "$dir/install.sh" "$dir/uninstall.sh"
-            (cd "$dir" && zip -qr "../../ClassPixelPro_${RELEASE_TAG}_linux-$arch.zip" .)
+            dist="out/dist-linux-$arch"
+            (cd "$dist" && zip -qr "../../ClassPixelPro_${RELEASE_TAG}_linux-$arch.zip" .)
           done
           ls -la ./*.zip
 
-      # deb 包（麒麟/UOS/Ubuntu/Debian 一键安装）：应用 → /opt/ClassPixelPro，
-      # 菜单/图标 → /usr/share，/usr/bin/classpixelpro 命令行入口；postinst 写 deb 安装形态标记
+      # deb 包（麒麟/UOS/Ubuntu/Debian 一键安装）：复用 Launcher 结构 → /opt/ClassPixelPro
       - name: Build deb packages (amd64 + arm64)
         run: |
           set -e
           for arch in x64 arm64; do
-            dir="out/linux-$arch"
+            dist="out/dist-linux-$arch"
             case "$arch" in x64) debarch=amd64 ;; arm64) debarch=arm64 ;; esac
             root="out/deb-$arch"
             rm -rf "$root"
-            mkdir -p "$root/DEBIAN" "$root/opt/ClassPixelPro" \
-                     "$root/usr/share/applications" \
-                     "$root/usr/share/icons/hicolor/128x128/apps" \
-                     "$root/usr/bin"
-            cp -r "$dir/." "$root/opt/ClassPixelPro/"
+            mkdir -p "$root/DEBIAN" "$root/opt/ClassPixelPro"                      "$root/usr/share/applications"                      "$root/usr/share/icons/hicolor/128x128/apps"                      "$root/usr/bin"
+            cp -r "$dist/." "$root/opt/ClassPixelPro/"
             rm -f "$root/opt/ClassPixelPro/install.sh" "$root/opt/ClassPixelPro/uninstall.sh"
-            echo -n "deb" > "$root/opt/ClassPixelPro/PackageType"
+            printf 'deb' > "$root/opt/ClassPixelPro/PackageType"
             cp packaging/linux/classpixelpro.desktop "$root/usr/share/applications/cn.classpixelpro.app.desktop"
-            icon="$dir/Assets/FreedesktopIcons/AppLogo@128w.png"
-            [ -f "$icon" ] || icon="$dir/Assets/AppLogo.png"
+            icon="$dist/app-${RELEASE_TAG}-0/Assets/FreedesktopIcons/AppLogo@128w.png"
+            [ -f "$icon" ] || icon="$dist/app-${RELEASE_TAG}-0/Assets/AppLogo.png"
             cp "$icon" "$root/usr/share/icons/hicolor/128x128/apps/classpixelpro.png"
             ln -s /opt/ClassPixelPro/start-classpixelpro.sh "$root/usr/bin/classpixelpro"
             cp packaging/linux/deb/postinst "$root/DEBIAN/postinst"
             cp packaging/linux/deb/prerm "$root/DEBIAN/prerm"
             chmod 755 "$root/DEBIAN/postinst" "$root/DEBIAN/prerm"
             size_kb=$(du -sk "$root/opt" | cut -f1)
-            sed -e "s/@VERSION@/${RELEASE_TAG}/" \
-                -e "s/@ARCH@/${debarch}/" \
-                -e "s/@INSTALLED_SIZE@/${size_kb}/" \
-                packaging/linux/deb/control > "$root/DEBIAN/control"
+            sed -e "s/@VERSION@/${RELEASE_TAG}/"                 -e "s/@ARCH@/${debarch}/"                 -e "s/@INSTALLED_SIZE@/${size_kb}/"                 packaging/linux/deb/control > "$root/DEBIAN/control"
             dpkg-deb --build --root-owner-group "$root" "ClassPixelPro_${RELEASE_TAG}_linux-${debarch}.deb"
           done
           ls -la ./*.deb
+
+      # 登记 Linux 分发（供客户端自动更新按平台匹配）：setCurrent=false 不抢占官网主下载与 latest 记录
+      - name: Register Linux distributions
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ env.RELEASE_TAG }}
+          WEBSITE_API_URL: ${{ secrets.WEBSITE_API_URL }}
+          WEBSITE_ADMIN_USER: ${{ secrets.WEBSITE_ADMIN_USER }}
+          WEBSITE_ADMIN_PASS: ${{ secrets.WEBSITE_ADMIN_PASS }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          $apiUrl = $env:WEBSITE_API_URL
+          $loginBody = @{ username = $env:WEBSITE_ADMIN_USER; password = $env:WEBSITE_ADMIN_PASS } | ConvertTo-Json
+          $loginResp = Invoke-RestMethod -Uri "$apiUrl/api/auth/login" -Method POST -Body $loginBody -ContentType "application/json; charset=utf-8"
+          $headers = @{ Authorization = "Bearer $($loginResp.token)" }
+          $parts = $tag.Split('.')
+          $short = if ($parts.Length -ge 3) { "$($parts[0]).$($parts[1]).$($parts[2])" } else { $tag }
+          # 客户端 AppSubChannel = "{OS}_{Platform}_{BuildType}_{PackagingType}"
+          # Linux self-contained 便携包：OperatingSystem=linux, BuildType=full, PackagingType=folder
+          $variants = @{
+            'x64'   = @('linux_x64_full_folder', 'linux_x64_full_folderClassic', 'linux_x64_selfContained_folder')
+            'arm64' = @('linux_arm64_full_folder', 'linux_arm64_full_folderClassic', 'linux_arm64_selfContained_folder')
+          }
+          foreach ($arch in @('x64', 'arm64')) {
+            $zipName = "ClassPixelPro_${tag}_linux-${arch}.zip"
+            $zip = Get-Item "./$zipName"
+            $body = @{
+              version = $tag
+              changelog = "Linux $arch build"
+              archiveUrl = "https://gh-proxy.com/https://github.com/$($env:GH_REPO)/releases/download/$tag/$zipName"
+              archiveSize = $zip.Length
+              friendlyVersion = $tag
+              friendlyVersionShort = $short
+              subChannels = $variants[$arch]
+              setCurrent = $false
+            } | ConvertTo-Json -Depth 5
+            $resp = Invoke-RestMethod -Uri "$apiUrl/api/admin/distributions/create-with-url" -Method POST -Body $body -ContentType "application/json; charset=utf-8" -Headers $headers
+            Write-Host "Linux $arch distribution registered: $($resp | ConvertTo-Json -Compress)"
+          }
 
       - name: Upload release assets
         env:

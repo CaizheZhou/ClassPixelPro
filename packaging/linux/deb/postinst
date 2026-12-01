@@ -3,7 +3,10 @@
 set -e
 APP_DIR="/opt/ClassPixelPro"
 
-chmod +x "$APP_DIR/ClassPixelPro.Desktop" "$APP_DIR/start-classpixelpro.sh" 2>/dev/null || true
+chmod +x "$APP_DIR/ClassPixelPro" "$APP_DIR/start-classpixelpro.sh" 2>/dev/null || true
+for d in "$APP_DIR"/app-*/; do
+  [ -f "$d/ClassPixelPro.Desktop" ] && chmod +x "$d/ClassPixelPro.Desktop" 2>/dev/null || true
+done
 # 系统安装形态：应用内快捷方式操作走系统目录
 echo -n "deb" > "$APP_DIR/PackageType"
 

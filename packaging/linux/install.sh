@@ -31,7 +31,10 @@ find "$SRC_DIR" -mindepth 1 -maxdepth 1 \
 [ -d "$SRC_DIR/data" ] && cp -rn "$SRC_DIR/data" "$APP_DIR/" 2>/dev/null || true
 mkdir -p "$APP_DIR/data"
 
-chmod +x "$APP_DIR/ClassPixelPro.Desktop" "$APP_DIR/start-classpixelpro.sh" 2>/dev/null || true
+chmod +x "$APP_DIR/ClassPixelPro" "$APP_DIR/start-classpixelpro.sh" 2>/dev/null || true
+for d in "$APP_DIR"/app-*/; do
+    [ -f "$d/ClassPixelPro.Desktop" ] && chmod +x "$d/ClassPixelPro.Desktop" 2>/dev/null || true
+done
 # 系统安装形态标记：应用内快捷方式操作走系统目录（见 ShortcutHelpers）
 echo -n "deb" > "$APP_DIR/PackageType"
 

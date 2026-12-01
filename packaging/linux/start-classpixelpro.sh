@@ -16,4 +16,17 @@ export LD_LIBRARY_PATH="$SCRIPT_DIR:${LD_LIBRARY_PATH:-}"
 # export CLASSPIXELPRO_SOFTWARE_RENDER=1
 
 chmod +x "./ClassPixelPro.Desktop" 2>/dev/null
+
+# Launcher 结构（自动更新形态）：根目录有 ClassPixelPro 启动器时交给它，
+# 它按 .current / 版本号挑选 app-<版本>-<n>/ 目录并启动其中的主程序。
+if [ -x "./ClassPixelPro" ]; then
+    exec "./ClassPixelPro" "$@"
+fi
+
+# 兼容旧结构（无 Launcher）：直接启动版本目录里的主程序
+APP_BIN="$(ls -d ./app-*/ClassPixelPro.Desktop 2>/dev/null | head -1)"
+if [ -n "$APP_BIN" ] && [ -x "$APP_BIN" ]; then
+    exec "$APP_BIN" "$@"
+fi
+
 exec "./ClassPixelPro.Desktop" "$@"
