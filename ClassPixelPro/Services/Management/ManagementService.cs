@@ -164,11 +164,13 @@ public class ManagementService : ObservableRecipient, IManagementService
     /// <summary>
     /// 集控轮询间隔（秒）。
     /// <para>
-    /// 修复 P0-7：<see cref="_reloadLock"/> 串行化保护已能防止并发堆积，单次 Reload 即使耗时较长也不会重叠入队。
-    /// 改回 5 秒间隔，保证临时调课能近实时刷新到客户端，避免因轮询过慢导致课表滞后。
+    /// 2026-11-30 调整：5 秒 → 60 秒。原 5 秒间隔每台设备每天 3.4 万次请求，
+    /// 多台设备叠加导致 EdgeOne 云函数免费配额（内存时长 5 万 GB-s / 传输 5GB）迅速耗尽、
+    /// 云函数被平台停用（2026-11-30 邮件通知）。课堂场景下 60 秒延迟可接受
+    /// （临调课/切班/维护开关最多延迟 1 分钟生效）。
     /// </para>
     /// </summary>
-    private const int ManagementReloadIntervalSeconds = 5;
+    private const int ManagementReloadIntervalSeconds = 60;
 
     /// <summary>
     /// 集控调课与策略拉取等操作的内存日志队列。保留最近 <see cref="MaxLogEntries"/> 条。
