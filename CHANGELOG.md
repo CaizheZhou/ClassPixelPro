@@ -5,6 +5,12 @@
 
 > 发版流程会按 `## [版本号]` 提取对应段落作为 Release 说明，新版本发布前请在本文件顶部添加对应段落。
 
+## [2.4.0.8]
+
+### 🐛 Bug 修复
+
+- **修复 Linux 整包更新时启动器与依赖库不更新**：整包部署把启动器复制回根目录的逻辑此前写死 Windows 文件名（`ClassPixelPro.exe`），Linux 上 `ClassPixelPro`（启动器）与 `libMonoPosixHelper.so`（其依赖）永远不会被更新，`start-classpixelpro.sh` 也不会刷新。现已按平台区分：Linux 复制启动器 + 依赖库 + 启动脚本 + PackageType，并恢复执行权限。
+
 ## [2.4.0.7]
 
 ### 🐛 Bug 修复

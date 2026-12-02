@@ -893,15 +893,34 @@ public class UpdateService : IHostedService, INotifyPropertyChanged
                     }
                 }
 
-                // 把启动器和 PackageType 复制到根目录
-                foreach (var rootFile in new[] { "ClassPixelPro.exe", "PackageType" })
+                // 把启动器和 PackageType 复制到根目录（按平台取文件名：
+                // Windows 是 ClassPixelPro.exe；Linux 是 ClassPixelPro + libMonoPosixHelper.so 依赖）。
+                // 此前写死 .exe，导致 Linux 上启动器与依赖库永远无法随整包更新升级。
+                var rootFiles = OperatingSystem.IsWindows()
+                    ? new[] { "ClassPixelPro.exe", "PackageType" }
+                    : new[] { "ClassPixelPro", "libMonoPosixHelper.so", "PackageType", "start-classpixelpro.sh" };
+                foreach (var rootFile in rootFiles)
                 {
                     var srcFile = Path.Combine(tempExtractPath, rootFile);
-                    if (File.Exists(srcFile))
+                    if (!File.Exists(srcFile)) continue;
+                    var destFile = Path.Combine(rootArchive, rootFile);
+                    File.Copy(srcFile, destFile, true);
+                    if (!OperatingSystem.IsWindows() && rootFile != "PackageType")
                     {
-                        File.Copy(srcFile, Path.Combine(rootArchive, rootFile), true);
-                        Logger.LogInformation("已复制 {File} 到根目录", rootFile);
+                        // Linux 可执行文件需保留执行位
+                        try
+                        {
+                            var unix = new Mono.Unix.UnixFileInfo(destFile);
+                            unix.FileAccessPermissions |= Mono.Unix.FileAccessPermissions.UserExecute
+                                | Mono.Unix.FileAccessPermissions.GroupExecute
+                                | Mono.Unix.FileAccessPermissions.OtherExecute;
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.LogWarning(ex, "设置执行权限失败：{File}", destFile);
+                        }
                     }
+                    Logger.LogInformation("已复制 {File} 到根目录", rootFile);
                 }
 
                 // 清理临时解压目录
