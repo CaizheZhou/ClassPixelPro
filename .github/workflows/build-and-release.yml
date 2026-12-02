@@ -55,8 +55,12 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $iscc)) { throw 'ISCC.exe not found after innosetup install' }
+          # Inno Setup 6/7 均可（choco 当前装 6.x；本机验证用的是 7）——两个路径都探测
+          $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+                    'C:\Program Files\Inno Setup 6\ISCC.exe',
+                    'D:\Program Files\Inno Setup 7\ISCC.exe',
+                    'C:\Program Files\Inno Setup 7\ISCC.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe not found after innosetup install' }
           # ISCC 的工作目录是 iss 所在目录，{#DistDir} 必须传绝对路径
           $dist = (Resolve-Path '../ci-dist').Path   # pack.ps1 的 DistDir 相对仓库根的上一级
           & $iscc packaging/windows/setup.iss "/DDistDir=$dist" "/DAppVersion=$env:RELEASE_TAG"
