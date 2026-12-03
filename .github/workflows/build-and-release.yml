@@ -298,6 +298,8 @@ jobs:
             icon="$dist/app-${RELEASE_TAG}-0/Assets/FreedesktopIcons/AppLogo@128w.png"
             [ -f "$icon" ] || icon="$dist/app-${RELEASE_TAG}-0/Assets/AppLogo.png"
             cp "$icon" "$root/usr/share/icons/hicolor/128x128/apps/classpixelpro.png"
+            # 麒麟/UKUI 安装器窗口图标读 /usr/share/pixmaps
+            cp "$icon" "$root/usr/share/pixmaps/classpixelpro.png"
             ln -s /opt/ClassPixelPro/start-classpixelpro.sh "$root/usr/bin/classpixelpro"
             cp packaging/linux/deb/postinst "$root/DEBIAN/postinst"
             cp packaging/linux/deb/prerm "$root/DEBIAN/prerm"
@@ -328,9 +330,11 @@ jobs:
           $short = if ($parts.Length -ge 3) { "$($parts[0]).$($parts[1]).$($parts[2])" } else { $tag }
           # 客户端 AppSubChannel = "{OS}_{Platform}_{BuildType}_{PackagingType}"
           # Linux self-contained 便携包：OperatingSystem=linux, BuildType=full, PackagingType=folder
+          # _deb 变体：deb 安装的客户端 PackagingType=deb（AllowedPackageTypes 已含 deb），
+          # 走整包 zip 更新（部署到 /opt/ClassPixelPro/app-*，postinst 已放开目录写权限）
           $variants = @{
-            'x64'   = @('linux_x64_full_folder', 'linux_x64_full_folderClassic', 'linux_x64_selfContained_folder')
-            'arm64' = @('linux_arm64_full_folder', 'linux_arm64_full_folderClassic', 'linux_arm64_selfContained_folder')
+            'x64'   = @('linux_x64_full_folder', 'linux_x64_full_folderClassic', 'linux_x64_selfContained_folder', 'linux_x64_full_deb')
+            'arm64' = @('linux_arm64_full_folder', 'linux_arm64_full_folderClassic', 'linux_arm64_selfContained_folder', 'linux_arm64_full_deb')
           }
           foreach ($arch in @('x64', 'arm64')) {
             $zipName = "ClassPixelPro_${tag}_linux-${arch}.zip"

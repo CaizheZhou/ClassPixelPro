@@ -13,6 +13,14 @@ echo -n "deb" > "$APP_DIR/PackageType"
 # 数据目录就绪（保留升级前的用户数据）
 mkdir -p "$APP_DIR/data"
 
+# 应用内自动更新需要在安装目录创建/删除版本目录、更新 Launcher（root 拥有目录，普通用户进程写不进去）。
+# 课堂大屏一般是单用户设备，放开目录写权限是安全的；数据仍在用户家目录（PackageType=deb）。
+if [ -n "$SUDO_USER" ]; then
+  chown -R "$SUDO_USER" "$APP_DIR"
+else
+  chmod -R u+rwX,go+rX "$APP_DIR"
+fi
+
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database >/dev/null 2>&1 || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
 

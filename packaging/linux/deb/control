@@ -1,4 +1,5 @@
 Package: classpixelpro
+Provides: classpixelpro
 Version: @VERSION@
 Architecture: @ARCH@
 Maintainer: CaizheZhou <zcz@imzcz.cn>
@@ -7,7 +8,7 @@ Depends: libicu72 | libicu71 | libicu70 | libicu66, libasound2
 Section: education
 Priority: optional
 Homepage: https://class.imzcz.cn
-Description: ClassPixelPro
- 全功能、可定制、跨平台的智能班级课表大屏。
+Description: ClassPixelPro 智能班级课表大屏
+ ClassPixelPro 是全功能、可定制、跨平台的班级课表大屏应用。
  支持课表显示、集控同步、摄像头拍照、计划录像、人脸考勤。
  本包为 self-contained 构建，内置 .NET 运行时。

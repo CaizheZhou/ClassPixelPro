@@ -70,7 +70,10 @@ public class UpdateService : IHostedService, INotifyPropertyChanged
     private static string UpdateDistributionInfoPath { get; } = Path.Combine(UpdateCachePath, "DistributionInfo.json");
     private static string UpdateDistributionMetadataPath { get; } = Path.Combine(UpdateCachePath, "DistributionMetadata.json");
     
-    public static readonly string[] AllowedPackageTypes = ["folder", "folderClassic", "installer"];
+    // deb（Linux 系统安装形态）同样走应用内自动更新：Launcher 结构下更新只替换
+    // /opt/ClassPixelPro/app-<版本> 目录并写 .current，与 folder 完全一致（见 DeployArchive）。
+    // 此前列表缺 deb，导致 deb 安装的客户端检查更新直接 return——永远看不到更新页面。
+    public static readonly string[] AllowedPackageTypes = ["folder", "folderClassic", "installer", "deb"];
 
     private CancellationTokenSource? _downloadCancellationTokenSource;
     private TaskCompletionSource? _downloadCompletion;
@@ -899,6 +902,13 @@ public class UpdateService : IHostedService, INotifyPropertyChanged
                 var rootFiles = OperatingSystem.IsWindows()
                     ? new[] { "ClassPixelPro.exe", "PackageType" }
                     : new[] { "ClassPixelPro", "libMonoPosixHelper.so", "PackageType", "start-classpixelpro.sh" };
+                // deb 等系统包管理器安装形态：PackageType 文件标记着安装方式（数据目录随之不同），
+                // 不能被 zip 里便携包的 folder 标记覆盖，否则下次启动数据目录漂移、用户课表「消失」。
+                // 数据目录在用户家目录的形态（deb/installer/appImage/pkg/msix，见 App.ActivateAppDirectories）
+                // 下跳过覆盖 PackageType；根目录其余文件（Launcher/脚本）照常更新。
+                var packageTypePreservesDataDir = AppBase.Current.PackagingType is "deb" or "installer" or "appImage" or "pkg" or "msix";
+                if (packageTypePreservesDataDir)
+                    rootFiles = rootFiles.Where(f => f != "PackageType").ToArray();
                 foreach (var rootFile in rootFiles)
                 {
                     var srcFile = Path.Combine(tempExtractPath, rootFile);

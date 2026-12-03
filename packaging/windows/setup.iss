@@ -32,7 +32,7 @@ OutputBaseFilename=ClassPixelPro_{#AppVersion}_windows-x64-setup
 Compression=lzma2/max
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
-UninstallDisplayIcon={app}\ClassPixelPro.Desktop.exe
+UninstallDisplayIcon={app}\ClassPixelPro.exe
 SetupIconFile=..\..\ClassPixelPro\Assets\AppLogo.ico
 WizardStyle=modern
 WizardResizable=yes
@@ -82,13 +82,14 @@ Name: "{userstartmenu}\{#AppName}\Uninstall {#AppName}"; Filename: "{uninstallex
 
 [Registry]
 ; 开机自启（仅勾选时写入 HKCU，无需管理员；卸载时自动清除）
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\ClassPixelPro.Desktop.exe"""; Tasks: autostart; Flags: uninsdeletevalue
+; 必须指向 Launcher（ClassPixelPro.exe）：指向 Desktop.exe 会固定在安装时的版本目录，更新后自启动拉起旧版本
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\ClassPixelPro.exe"""; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\ClassPixelPro.Desktop.exe"; WorkingDir: "{app}"; Description: "{cm:LaunchAfter,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ClassPixelPro.exe"; WorkingDir: "{app}"; Description: "{cm:LaunchAfter,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{cmd}"; Parameters: "/C taskkill /IM ClassPixelPro.Desktop.exe /F 2>nul & exit 0"; RunOnceId: "KillApp"; Flags: runhidden
+Filename: "{cmd}"; Parameters: "/C taskkill /IM ClassPixelPro.Desktop.exe /F 2>nul & taskkill /IM ClassPixelPro.exe /F 2>nul & exit 0"; RunOnceId: "KillApp"; Flags: runhidden
 
 [UninstallDelete]
 ; 清理 Launcher 维护的版本目录联接（app-current 指向应用目录内部，不会被卸载器当作安装文件删除）

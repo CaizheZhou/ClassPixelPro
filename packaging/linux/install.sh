@@ -32,6 +32,11 @@ find "$SRC_DIR" -mindepth 1 -maxdepth 1 \
 mkdir -p "$APP_DIR/data"
 
 chmod +x "$APP_DIR/ClassPixelPro" "$APP_DIR/start-classpixelpro.sh" 2>/dev/null || true
+
+# 应用内自动更新需要写安装目录（创建版本目录、更新 Launcher）；数据在用户家目录，不受影响
+if [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != "root" ]; then
+    chown -R "$SUDO_USER" "$APP_DIR"
+fi
 for d in "$APP_DIR"/app-*/; do
     [ -f "$d/ClassPixelPro.Desktop" ] && chmod +x "$d/ClassPixelPro.Desktop" 2>/dev/null || true
 done
