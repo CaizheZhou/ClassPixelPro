@@ -290,7 +290,7 @@ jobs:
             case "$arch" in x64) debarch=amd64 ;; arm64) debarch=arm64 ;; esac
             root="out/deb-$arch"
             rm -rf "$root"
-            mkdir -p "$root/DEBIAN" "$root/opt/ClassPixelPro"                      "$root/usr/share/applications"                      "$root/usr/share/icons/hicolor/128x128/apps"                      "$root/usr/bin"
+            mkdir -p "$root/DEBIAN" "$root/opt/ClassPixelPro"                      "$root/usr/share/applications"                      "$root/usr/share/icons/hicolor/128x128/apps"                      "$root/usr/share/pixmaps"                      "$root/usr/bin"
             cp -r "$dist/." "$root/opt/ClassPixelPro/"
             rm -f "$root/opt/ClassPixelPro/install.sh" "$root/opt/ClassPixelPro/uninstall.sh"
             printf 'deb' > "$root/opt/ClassPixelPro/PackageType"
