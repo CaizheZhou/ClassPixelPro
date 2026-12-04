@@ -28,10 +28,17 @@ AppendDefaultDirName=no
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 OutputDir={#DistDir}
-OutputBaseFilename=ClassPixelPro_{#AppVersion}_windows-x64-setup
+#ifndef ArchSuffix
+#define ArchSuffix "x64"
+#endif
+OutputBaseFilename=ClassPixelPro_{#AppVersion}_windows-{#ArchSuffix}-setup
 Compression=lzma2/max
 SolidCompression=yes
+#ifndef ArchIsArm64
 ArchitecturesInstallIn64BitMode=x64compatible
+#else
+ArchitecturesInstallIn64BitMode=arm64
+#endif
 UninstallDisplayIcon={app}\ClassPixelPro.exe
 SetupIconFile=..\..\ClassPixelPro\Assets\AppLogo.ico
 WizardStyle=modern

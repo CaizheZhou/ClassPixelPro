@@ -131,7 +131,9 @@ Copy-Item -Path (Join-Path $AppPublishPath "*") -Destination $AppFolderPath -Rec
 # miniaudio.dll 依赖 VC++ 运行时（VCRUNTIME140.dll）。未安装 VC++ Redistributable 的机器上
 # 会因 0x8007007E（找不到指定的模块）而加载失败，进而导致启动崩溃。随包携带该 DLL。
 # （仅 Windows：Linux 包无 miniaudio.dll，也不该携带 Windows 运行时 DLL）
-$vcRuntime = Join-Path $env:SystemRoot "System32\vcruntime140.dll"
+# arm64 包必须带 ARM64 版 vcruntime（SysArm64；x64 机器交叉打包时 SysArm64 缺失则告警跳过）
+$vcRuntimeDir = if ($Arch -eq "arm64") { "SysArm64" } else { "System32" }
+$vcRuntime = Join-Path $env:SystemRoot "$vcRuntimeDir\vcruntime140.dll"
 if ($OsName -eq "windows" -and (Test-Path $vcRuntime)) {
     Copy-Item $vcRuntime $AppFolderPath -Force
     Get-ChildItem $AppFolderPath -Recurse -Filter "miniaudio.dll" |

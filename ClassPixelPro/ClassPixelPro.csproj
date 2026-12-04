@@ -104,6 +104,7 @@
              Mat.ToBytes/ImEncode 编码参数改用 ImageEncodingParam。 -->
         <PackageReference Include="OpenCvSharp5" Version="5.1.0.20261125" />
         <PackageReference Include="OpenCvSharp5.runtime.win" Version="5.1.0.20261125" />
+        <PackageReference Include="OpenCvSharp5.runtime.win-arm64" Version="5.1.0.20261125" />
         <PackageReference Include="OpenCvSharp5.official.runtime.linux-x64" Version="5.1.0.20261125" />
         <PackageReference Include="OpenCvSharp5.official.runtime.linux-arm64" Version="5.1.0.20261125" />
 	</ItemGroup>

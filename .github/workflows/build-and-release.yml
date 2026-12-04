@@ -40,14 +40,16 @@ jobs:
         with:
           dotnet-version: 9.0.x
 
-      - name: Build and assemble dist 📦
-        shell: pwsh
-        run: pwsh -File ./pack.ps1 -Version $env:RELEASE_TAG -DistDir ci-dist
-
-      - name: Collect zip into workspace
+      # 双架构：x64（主流）+ arm64（Surface Pro X / 骁龙笔记本等 Windows on ARM）
+      - name: Build and assemble dist (x64 + arm64) 📦
         shell: pwsh
         run: |
+          pwsh -File ./pack.ps1 -Version $env:RELEASE_TAG -DistDir ci-dist-x64 -Arch x64
+          if ($LASTEXITCODE -ne 0) { throw "pack x64 failed" }
           Move-Item "../ClassPixelPro_$($env:RELEASE_TAG)_windows-x64.zip" ./ -Force
+          pwsh -File ./pack.ps1 -Version $env:RELEASE_TAG -DistDir ci-dist-arm64 -Arch arm64
+          if ($LASTEXITCODE -ne 0) { throw "pack arm64 failed" }
+          Move-Item "../ClassPixelPro_$($env:RELEASE_TAG)_windows-arm64.zip" ./ -Force
           Get-ChildItem *.zip
 
       # Windows 安装器（Inno Setup，用户级安装 %LocalAppData%，不破坏便携自更新机制）
@@ -61,10 +63,15 @@ jobs:
                     'D:\Program Files\Inno Setup 7\ISCC.exe',
                     'C:\Program Files\Inno Setup 7\ISCC.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) { throw 'ISCC.exe not found after innosetup install' }
-          # ISCC 的工作目录是 iss 所在目录，{#DistDir} 必须传绝对路径
-          $dist = (Resolve-Path '../ci-dist').Path   # pack.ps1 的 DistDir 相对仓库根的上一级
-          & $iscc packaging/windows/setup.iss "/DDistDir=$dist" "/DAppVersion=$env:RELEASE_TAG"
-          Move-Item "$dist/ClassPixelPro_${env:RELEASE_TAG}_windows-x64-setup.exe" ./ -Force
+          # ISCC 的工作目录是 iss 所在目录，{#DistDir} 必须传绝对路径；双架构各出一个安装器
+          $distX64 = (Resolve-Path '../ci-dist-x64').Path
+          $distArm64 = (Resolve-Path '../ci-dist-arm64').Path
+          & $iscc packaging/windows/setup.iss "/DDistDir=$distX64" "/DAppVersion=$env:RELEASE_TAG"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC x64 failed" }
+          Move-Item "$distX64/ClassPixelPro_${env:RELEASE_TAG}_windows-x64-setup.exe" ./ -Force
+          & $iscc packaging/windows/setup.iss "/DDistDir=$distArm64" "/DAppVersion=$env:RELEASE_TAG" "/DArchIsArm64" "/DArchSuffix=arm64"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC arm64 failed" }
+          Move-Item "$distArm64/ClassPixelPro_${env:RELEASE_TAG}_windows-arm64-setup.exe" ./ -Force
           Get-ChildItem ./*.exe 
 
       - name: Generate release notes
@@ -154,30 +161,37 @@ jobs:
           $loginResp = Invoke-RestMethod -Uri "$apiUrl/api/auth/login" -Method POST -Body $loginBody -ContentType "application/json; charset=utf-8"
           $token = $loginResp.token
           Write-Host "Login successful, token length: $($token.Length)"
-          $zip = Get-ChildItem ./*.zip | Select-Object -First 1
-          $archiveUrl = "https://gh-proxy.com/https://github.com/$env:GH_REPO/releases/download/$tag/$($zip.Name)"
-          $archiveSize = $zip.Length
+          # 双架构各登记一条：客户端 AppSubChannel = windows_{arch}_{buildType}_{packagingType}，
+          # 服务端 distributions/{id}/{subChannel} 按平台匹配。setCurrent=true 的第一条是官网
+          # 主下载记录（Windows 主入口）；arm64 条 setCurrent=false 只服务 arm64 客户端。
           $changelog = Get-Content release_notes.md -Raw -Encoding UTF8
           $parts = $tag.Split('.')
           $friendlyVersion = $tag
           $friendlyVersionShort = if ($parts.Length -ge 3) { "$($parts[0]).$($parts[1]).$($parts[2])" } else { $tag }
-          Write-Host "Creating distribution via API..."
-          Write-Host "  version: $tag"
-          Write-Host "  archiveUrl: $archiveUrl"
-          Write-Host "  archiveSize: $archiveSize"
-          Write-Host "  friendlyVersion: $friendlyVersion"
-          Write-Host "  friendlyVersionShort: $friendlyVersionShort"
-          $createBody = @{
-            version = $tag
-            changelog = $changelog
-            archiveUrl = $archiveUrl
-            archiveSize = $archiveSize
-            friendlyVersion = $friendlyVersion
-            friendlyVersionShort = $friendlyVersionShort
-          } | ConvertTo-Json -Depth 5
           $headers = @{ Authorization = "Bearer $token" }
-          $createResp = Invoke-RestMethod -Uri "$apiUrl/api/admin/distributions/create-with-url" -Method POST -Body $createBody -ContentType "application/json; charset=utf-8" -Headers $headers
-          Write-Host "Distribution created successfully: $($createResp | ConvertTo-Json)"
+          $winVariants = @{
+            'x64'   = @('windows_x64_full_folder', 'windows_x64_full_folderClassic', 'windows_x64_full_installer')
+            'arm64' = @('windows_arm64_full_folder', 'windows_arm64_full_folderClassic', 'windows_arm64_full_installer')
+          }
+          foreach ($arch in @('x64', 'arm64')) {
+            $zipName = "ClassPixelPro_${tag}_windows-$arch.zip"
+            $zip = Get-Item "./$zipName"
+            $archiveUrl = "https://gh-proxy.com/https://github.com/$env:GH_REPO/releases/download/$tag/$($zip.Name)"
+            $setCurrent = if ($arch -eq 'x64') { $true } else { $false }
+            Write-Host "Creating distribution ($arch): $archiveUrl setCurrent=$setCurrent"
+            $createBody = @{
+              version = $tag
+              changelog = $changelog
+              archiveUrl = $archiveUrl
+              archiveSize = $zip.Length
+              friendlyVersion = $friendlyVersion
+              friendlyVersionShort = $friendlyVersionShort
+              subChannels = $winVariants[$arch]
+              setCurrent = $setCurrent
+            } | ConvertTo-Json -Depth 5
+            $createResp = Invoke-RestMethod -Uri "$apiUrl/api/admin/distributions/create-with-url" -Method POST -Body $createBody -ContentType "application/json; charset=utf-8" -Headers $headers
+            Write-Host "Distribution created ($arch): $($createResp | ConvertTo-Json -Compress)"
+          }
 
   # Linux 构建（x64 + arm64 self-contained）：产物附加到同一 Release，供官网/GitHub 下载
   # 教室大屏 Linux 场景以课表显示与集控为主：摄像头/录像/人脸在 Linux 端自动降级（见 CameraCaptureService）
