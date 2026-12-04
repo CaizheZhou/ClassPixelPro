@@ -389,3 +389,4 @@ _packtmp/
 
 # 本地 Linux 交叉编译验证用的临时 secrets stub（勿提交）
 ClassPixelPro/Services/SpeechService/GptSovitsSecrets.PublishStub.cs
+.local/
