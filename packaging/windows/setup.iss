@@ -79,6 +79,10 @@ Name: "autostart"; Description: "{cm:Autostart}"; GroupDescription: "{cm:Additio
 [Files]
 ; 应用全部文件（pack.ps1 组装的便携目录内容，不含 data 运行时数据）
 Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+; 安装形态标记：覆盖便携包自带的 folder 标记。应用据此走 installer 数据目录
+; （%AppData%\ClassPixelPro\Data）并启用应用内自动更新（AllowedPackageTypes 含 installer）。
+; 更新部署只替换版本目录 app-* 与 Launcher，不重装安装器，安装形态标记保持不变。
+Source: "PackageType.installer"; DestDir: "{app}"; DestName: "PackageType"; Flags: ignoreversion
 
 [Icons]
 ; 快捷方式必须指向 Launcher（ClassPixelPro.exe）：Launcher 按 .current 选择最新版本目录，
