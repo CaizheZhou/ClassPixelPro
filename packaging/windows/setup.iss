@@ -136,23 +136,58 @@ begin
   end;
 end;
 
-// 下载 .NET 运行时（用系统自带 PowerShell BITS/Invoke-WebRequest，不依赖第三方下载插件）
+// UTF-16LE Base64（PowerShell -EncodedCommand 要求的编码）；Inno 无内置 Base64，手写标准表
+function ToBase64Utf16(const S: String): String;
+var
+  ByteArray: array of Byte;
+  i, n: Integer;
+  v: Cardinal;
+  Chars: String;
+begin
+  Chars := 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  SetLength(ByteArray, Length(S) * 2);
+  for i := 1 to Length(S) do
+  begin
+    ByteArray[(i - 1) * 2] := Ord(S[i]) mod 256;
+    ByteArray[(i - 1) * 2 + 1] := Ord(S[i]) div 256;
+  end;
+  n := GetArrayLength(ByteArray);
+  Result := '';
+  i := 0;
+  while i < n do
+  begin
+    v := ByteArray[i] * $10000;
+    if i + 1 < n then v := v + ByteArray[i + 1] * $100;
+    if i + 2 < n then v := v + ByteArray[i + 2];
+    Result := Result + Chars[(v shr 18) mod 64 + 1] + Chars[(v shr 12) mod 64 + 1];
+    if i + 1 < n then Result := Result + Chars[(v shr 6) mod 64 + 1] else Result := Result + '=';
+    if i + 2 < n then Result := Result + Chars[v mod 64 + 1] else Result := Result + '=';
+    i := i + 3;
+  end;
+end;
+// 下载 .NET 运行时（用系统自带 PowerShell Invoke-WebRequest，不依赖第三方下载插件）。
+// 用 -EncodedCommand 传 Base64 命令：此前用 -Command "..." 嵌套双引号，内层引号被命令行
+// 解析剥掉，{tmp} 路径含空格（中文用户名等）时 PowerShell 直接 ParserError → 必现「下载失败」。
 function DownloadDotNet(const Url, DestFile: String): Boolean;
 var
   resultCode: Integer;
   psCmd: String;
+  b64: String;
 begin
   Result := False;
   try
     psCmd := '[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; ' +
+             '$ProgressPreference = "SilentlyContinue"; ' +
              'Invoke-WebRequest -Uri "' + Url + '" -OutFile "' + DestFile + '" -UseBasicParsing';
-    Exec(ExpandConstant('{powershell}'), '-NoProfile -ExecutionPolicy Bypass -Command "' + psCmd + '"',
+    b64 := ToBase64Utf16(psCmd);
+    Exec(ExpandConstant('{powershell}'), '-NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + b64,
          '', SW_HIDE, ewWaitUntilTerminated, resultCode);
     Result := (resultCode = 0) and FileExists(DestFile);
   except
     Result := False;
   end;
 end;
+
 
 // 下载并静默安装 .NET 8 桌面运行时（需联网；官方安装器全自动模式）
 function InstallDotNet(): Boolean;
