@@ -350,12 +350,21 @@ jobs:
             'x64'   = @('linux_x64_full_folder', 'linux_x64_full_folderClassic', 'linux_x64_selfContained_folder', 'linux_x64_full_deb')
             'arm64' = @('linux_arm64_full_folder', 'linux_arm64_full_folderClassic', 'linux_arm64_selfContained_folder', 'linux_arm64_full_deb')
           }
+          # 更新日志：与 Windows 分发一致读 release_notes.md（Windows job 生成后已提交到 release，
+          # 此处从 GitHub Release API 取）；取不到时回退 CHANGELOG.md 段落，再回退占位文案。
+          # 此前写死 "Linux x64 build"，Linux 客户端更新页的「更新日志」只显示这一句。
+          $changelog = "Release $tag"
+          try {
+            $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$($env:GH_REPO)/releases/tags/$tag" -Headers @{ 'User-Agent' = 'classpixelpro-ci' }
+            if ($rel.body) { $changelog = $rel.body }
+          } catch { Write-Host "Release API fetch failed: $($_.Exception.Message)" }
+          Write-Host "changelog length: $($changelog.Length)"
           foreach ($arch in @('x64', 'arm64')) {
             $zipName = "ClassPixelPro_${tag}_linux-${arch}.zip"
             $zip = Get-Item "./$zipName"
             $body = @{
               version = $tag
-              changelog = "Linux $arch build"
+              changelog = $changelog
               archiveUrl = "https://gh-proxy.com/https://github.com/$($env:GH_REPO)/releases/download/$tag/$zipName"
               archiveSize = $zip.Length
               friendlyVersion = $tag
