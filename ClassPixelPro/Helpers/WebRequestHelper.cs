@@ -24,7 +24,10 @@ public class WebRequestHelper(Uri? baseUri = null, bool phainon = false)
         {
             new ColorHexJsonConverter(),
             new TolerantGuidConverter(),
-            new TolerantNullableGuidConverter()
+            new TolerantNullableGuidConverter(),
+            // Avalonia 枚举（HorizontalAlignment 等）：Web 后台可能以字符串名（"Stretch"）下发，
+            // 标准数字枚举反序列化遇字符串直接抛异常导致整份内容拉取失败（12-05 事故）。
+            new TolerantEnumConverter<Avalonia.Layout.HorizontalAlignment>(),
         }
     };
     private HttpClient HttpClient { get; } = new(new SentryHttpMessageHandler())
