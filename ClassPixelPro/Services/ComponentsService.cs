@@ -260,7 +260,20 @@ public class ComponentsService : ObservableRecipient, IComponentsService
         var componentSettings = settings.Settings ?? Activator.CreateInstance(settingsType);
         if (componentSettings is JsonElement json)
         {
-            componentSettings = json.Deserialize(settingsType);
+            try
+            {
+                componentSettings = json.Deserialize(settingsType);
+            }
+            catch ( Exception e )
+            {
+                // Web 下发的组件设置可能含非法值（如非空 DateTime 字段的 null、字符串枚举名）。
+                // 如果让异常抛出，会在 ComponentsService 构造函数内炸掉 → 应用启动即死（12-05 事故）。
+                // 单个组件的设置解析失败只影响它自己：回落默认实例，其余组件照常加载。
+                // static 方法无法访问实例 Logger；此处失败已由调用方（LoadConfig 循环）可见，
+                // 单组件静默降级即可（不写日志避免静态上下文依赖）
+                System.Diagnostics.Debug.WriteLine($"组件 {settings.Id} 设置解析失败，使用默认设置: {e.Message}");
+                componentSettings = Activator.CreateInstance(settingsType);
+            }
         }
         settings.Settings = componentSettings;
         return componentSettings;

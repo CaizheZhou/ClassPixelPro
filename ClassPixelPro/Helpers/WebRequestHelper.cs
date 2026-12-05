@@ -28,6 +28,9 @@ public class WebRequestHelper(Uri? baseUri = null, bool phainon = false)
             // Avalonia 枚举（HorizontalAlignment 等）：Web 后台可能以字符串名（"Stretch"）下发，
             // 标准数字枚举反序列化遇字符串直接抛异常导致整份内容拉取失败（12-05 事故）。
             new TolerantEnumConverter<Avalonia.Layout.HorizontalAlignment>(),
+            // Web 后台可能对非空 DateTime 字段下发 null（组件表单未填目标时间等）
+            new TolerantDateTimeConverter(),
+            new TolerantNullableDateTimeConverter(),
         }
     };
     private HttpClient HttpClient { get; } = new(new SentryHttpMessageHandler())
