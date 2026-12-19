@@ -910,7 +910,7 @@ public sealed class RemoteMonitorService : IDisposable
         }
 
         var tunnelApiUrl = $"{managementBaseUrl}/api/teacher/device/{cuid}/tunnel";
-        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
         var body = new
         {
@@ -923,21 +923,26 @@ public sealed class RemoteMonitorService : IDisposable
         };
         var json = JsonSerializer.Serialize(body);
         using var content = new StringContent(json, Encoding.UTF8, "application/json");
-        try
+        // 重试：跨境链路间歇超时，单次上报失败会让班主任端拿不到 LAN 地址。
+        // 与隧道上报一致，重试 3 次，超时已放宽到 30s 覆盖最慢单次往返。
+        for (int attempt = 1; attempt <= 3; attempt++)
         {
-            var resp = await httpClient.PostAsync(tunnelApiUrl, content);
-            if (resp.IsSuccessStatusCode)
+            try
             {
-                _logger.LogInformation("已上报 LAN 信息到服务端（localPort={Port}）", LocalPort);
+                var resp = await httpClient.PostAsync(tunnelApiUrl, content);
+                if (resp.IsSuccessStatusCode)
+                {
+                    _logger.LogInformation("已上报 LAN 信息到服务端（第 {Attempt} 次尝试，localPort={Port}）", attempt, LocalPort);
+                    return;
+                }
+                _logger.LogWarning("上报 LAN 信息返回 {Status}（第 {Attempt} 次尝试）",
+                    (int)resp.StatusCode, attempt);
             }
-            else
+            catch (Exception ex)
             {
-                _logger.LogWarning("上报 LAN 信息返回 {Status}", (int)resp.StatusCode);
+                _logger.LogWarning(ex, "上报 LAN 信息失败（第 {Attempt} 次尝试）", attempt);
+                if (attempt < 3) await Task.Delay(800 * attempt);
             }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "上报 LAN 信息失败");
         }
     }
 
@@ -962,7 +967,7 @@ public sealed class RemoteMonitorService : IDisposable
         }
 
         var tunnelApiUrl = $"{managementBaseUrl}/api/teacher/device/{cuid}/tunnel";
-        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
 
         if (string.IsNullOrEmpty(url))
         {
