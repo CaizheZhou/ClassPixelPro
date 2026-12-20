@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ClassPixelPro.Core;
+using ClassPixelPro.Core.Abstractions.Services;
 using ClassPixelPro.Core.Abstractions.Services.Management;
 using ClassPixelPro.Shared;
 using ClassPixelPro.Shared.Models.Profile;
@@ -169,7 +170,9 @@ public class ExamModeService : Microsoft.Extensions.Hosting.BackgroundService
     /// </summary>
     private void ApplyExamTempSchedule(bool active)
     {
-        var profileService = IAppHost.TryGetService<ProfileService>();
+        // 按接口解析：容器只注册了 IProfileService → ProfileService（无具体类自映射），
+        // 按具体类解析永远返回 null，考试空课表从未被应用（此前还静默无日志）。
+        var profileService = IAppHost.TryGetService<IProfileService>();
         if (profileService?.Profile == null) return;
         var profile = profileService.Profile;
 
