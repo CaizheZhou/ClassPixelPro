@@ -55,6 +55,14 @@
                 <Setter Property="Text" Value="{Binding Settings.PlaceholderTextNoClass, RelativeSource={RelativeSource AncestorType=local:ScheduleComponent}}"/>
             </Style>
         </Style>
+        <!-- 考试中（未隐藏课表）：空课表区域显示考试提示，不受「无课程时显示占位符」开关限制——
+             此时占位符承担的是考试告知职责，默认开着；文案可在组件设置里自定义 -->
+        <Style Selector="local|ScheduleComponent:exam-active">
+            <Style Selector="^ TextBlock#EmptyPlaceholder">
+                <Setter Property="IsVisible" Value="True"/>
+                <Setter Property="Text" Value="{Binding $parent[local:ScheduleComponent].ExamPlaceholderText}"/>
+            </Style>
+        </Style>
         
         <Style Selector="local|ScheduleComponent:show-tomorrow-schedule:not(.TomorrowScheduleEmpty)">
             <Style Selector="^:show-tomorrow-schedule-on-empty, ^:show-tomorrow-schedule-after-school.AfterSchool, ^:show-tomorrow-schedule-always">

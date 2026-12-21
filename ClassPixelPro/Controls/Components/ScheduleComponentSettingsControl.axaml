@@ -195,6 +195,19 @@
                             </TextBox>
                         </controls:SettingsExpanderItem.Footer>
                     </controls:SettingsExpanderItem>
+                    <controls:SettingsExpanderItem Content="考试中的占位符内容">
+                        <controls:SettingsExpanderItem.Footer>
+                            <TextBox MinWidth="100"
+                                     MaxWidth="300"
+                                     Grid.Column="1"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource MaterialDesignBody}"
+                                     Text="{Binding Settings.PlaceholderTextOnExam, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                                <!-- <system:String>考试进行中，请保持安静。</system:String> -->
+                                <!-- <system:String>考试中 禁止交头接耳</system:String> -->
+                            </TextBox>
+                        </controls:SettingsExpanderItem.Footer>
+                    </controls:SettingsExpanderItem>
                 </controls:SettingsExpander>
                 
                 <!-- 放学后显示明天课表 -->

@@ -16,6 +16,7 @@ public class LessonControlSettings : ObservableRecipient, ILessonControlSettings
     private bool _showPlaceholderOnEmptyClassPlan = true;
     private string _placeholderTextNoClass = "今天没有课程。";
     private string _placeholderTextAllClassEnded = "今日课程已全部结束。";
+    private string _placeholderTextOnExam = "考试进行中，请保持安静。";
     private bool _showTomorrowSchedules = false;
     private int _tomorrowScheduleShowMode = 1;
     private bool _highlightChangedClass = false;
@@ -139,6 +140,18 @@ public class LessonControlSettings : ObservableRecipient, ILessonControlSettings
         {
             if (value == _placeholderTextAllClassEnded) return;
             _placeholderTextAllClassEnded = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>考试模式下（切空课表但未隐藏课表组件）显示的占位文案。</summary>
+    public string PlaceholderTextOnExam
+    {
+        get => _placeholderTextOnExam;
+        set
+        {
+            if (value == _placeholderTextOnExam) return;
+            _placeholderTextOnExam = value;
             OnPropertyChanged();
         }
     }

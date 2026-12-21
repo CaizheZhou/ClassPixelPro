@@ -31,7 +31,7 @@ namespace ClassPixelPro.Controls.Components;
 /// </summary>
 [MigrateFrom("E7831603-61A0-4180-B51B-54AD75B1A4D3")]  // 课程表（旧）
 [ComponentInfo("1DB2017D-E374-4BC6-9D57-0B4ADF03A6B8", "课程表", "\ue751", "显示当前的课程表信息。")]
-[PseudoClasses(":show-tomorrow-schedule", ":show-tomorrow-schedule-after-school", ":show-tomorrow-schedule-on-empty", ":show-tomorrow-schedule-always")]
+[PseudoClasses(":show-tomorrow-schedule", ":show-tomorrow-schedule-after-school", ":show-tomorrow-schedule-on-empty", ":show-tomorrow-schedule-always", ":exam-active")]
 public partial class ScheduleComponent : ComponentBase<LessonControlSettings>, INotifyPropertyChanged
 {
     private bool _hideFinishedClass;
@@ -73,6 +73,7 @@ public partial class ScheduleComponent : ComponentBase<LessonControlSettings>, I
     private IDisposable? _tomorrowScheduleShowModeObserver;
     private IDisposable? _hideFinishedClassObserver;
     private IDisposable? _showEmptyPlaceholderObserver;
+    private IDisposable? _placeholderTextOnExamObserver;
     public int LessonsListBoxSelectedIndex
     {
         get => GetValue(LessonsListBoxSelectedIndexProperty);
@@ -132,9 +133,31 @@ public partial class ScheduleComponent : ComponentBase<LessonControlSettings>, I
     }
 
     private bool _examHooked;
+    private string _examName = "";
+
+    /// <summary>当前生效的考试名称（未在考试中时为空），供占位符文案拼接展示。</summary>
+    public string ExamName
+    {
+        get => _examName;
+        set
+        {
+            if (value == _examName) return;
+            _examName = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ExamPlaceholderText));
+        }
+    }
+
+    /// <summary>考试占位文案：设置文案为主，生效时前置「考试名：」便于学生知道是哪场考试。</summary>
+    public string ExamPlaceholderText =>
+        string.IsNullOrEmpty(ExamName) ? Settings.PlaceholderTextOnExam : $"{ExamName}：{Settings.PlaceholderTextOnExam}";
 
     private void OnExamStateChanged()
     {
+        var exam = ClassPixelPro.Services.Management.ExamModeService.Instance;
+        ExamName = exam is { IsActive: true } ? exam.ExamName : "";
+        // :exam-active = 考试中但未隐藏课表组件：空课表区域显示考试占位文案而非一片空白
+        PseudoClasses.Set(":exam-active", exam is { IsActive: true, HideSchedule: false });
         ApplyExamVisibility();
     }
 
@@ -164,6 +187,8 @@ public partial class ScheduleComponent : ComponentBase<LessonControlSettings>, I
         _tomorrowScheduleShowModeObserver = null;
         _hideFinishedClassObserver = null;
         _showEmptyPlaceholderObserver = null;
+        _placeholderTextOnExamObserver?.Dispose();
+        _placeholderTextOnExamObserver = null;
     }
 
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs visualTreeAttachmentEventArgs)
@@ -183,6 +208,11 @@ public partial class ScheduleComponent : ComponentBase<LessonControlSettings>, I
         _showEmptyPlaceholderObserver ??= Settings
             .ObservableForProperty(x => x.ShowPlaceholderOnEmptyClassPlan)
             .Subscribe(_ => ShowEmptyPlaceholder = Settings.ShowPlaceholderOnEmptyClassPlan);
+        // ExamPlaceholderText 是组合属性（考试名 + PlaceholderTextOnExam），
+        // 设置里改文案时要重新触发绑定刷新
+        _placeholderTextOnExamObserver ??= Settings
+            .ObservableForProperty(x => x.PlaceholderTextOnExam)
+            .Subscribe(_ => OnPropertyChanged(nameof(ExamPlaceholderText)));
 
         HideFinishedClass = Settings.HideFinishedClass;
         ShowEmptyPlaceholder = Settings.ShowPlaceholderOnEmptyClassPlan;
@@ -203,7 +233,9 @@ public partial class ScheduleComponent : ComponentBase<LessonControlSettings>, I
                 _examHooked = true;
                 exam.StateChanged += OnExamStateChanged;
             }
-            ApplyExamVisibility();
+            // 组件可能晚于考试开始创建（启动即处于考试窗口）：以服务当前状态初始化
+            // 伪类与考试名，只等 StateChanged 会漏掉进入考试前就已挂载的情况
+            OnExamStateChanged();
         }
     }
 
